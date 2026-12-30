@@ -1,0 +1,57 @@
+{
+  "name": "intrigue",
+  "productName": "Intrigue",
+  "version": "0.1.0",
+  "description": "Plan a game's story as a map your team wants to read: scenes, tentpoles, gaps, player choices, moodboards and comments. Works offline, syncs with your own server.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SunlayGGX/intrigue.git"
+  },
+  "main": "dist-main/main.cjs",
+  "scripts": {
+    "build": "tsc && vite build && vite build -c vite.main.config.ts",
+    "test": "node --test tests/*.test.ts",
+    "package:win": "node scripts/package-win.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/caveat": "^6.0.1",
+    "@fontsource-variable/fraunces": "^6.0.2",
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource-variable/lexend": "^6.0.1",
+    "@fontsource-variable/literata": "^6.0.2",
+    "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "@fontsource/courier-prime": "^6.0.0",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-collaboration": "^3.35.3",
+    "@tiptap/extension-collaboration-caret": "^3.35.3",
+    "@tiptap/extension-text-align": "^3.35.3",
+    "@tiptap/extension-text-style": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/y-tiptap": "^3.3.3",
+    "@xyflow/react": "^13.1.0",
+    "lucide-react": "^1.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

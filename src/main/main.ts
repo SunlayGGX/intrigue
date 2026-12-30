@@ -1,0 +1,252 @@
+// The desktop process: owns the copy of the stories on this computer, serves or joins the team, and opens the window.
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import dns from 'node:dns';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pathToFileURL } from 'node:url';
+import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } from 'electron';
+import * as Y from 'yjs';
+import { applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
+import { COLORS, type Net, type Prefs, type Start } from '../core/bridge.ts';
+import { schema } from '../core/schema.ts';
+import { certFingerprint, inviteOf, makeCertificate, readInvite, type Address } from './cert.ts';
+import { readDoc, readSafe, writeDoc, writeSafe } from './disk.ts';
+import { Link } from './link.ts';
+import { Media, isMedia, kindOf, typeOf } from './media.ts';
+import { Host } from './server.ts';
+import { download, installerArgs, newer, type Offer } from './update.ts';
+
+dns.setDefaultResultOrder('ipv4first'); // a computer name often gives an IPv6 link-local address first, which Node cannot use
+if (process.env.INTRIGUE_HOME) app.setPath('userData', path.resolve(process.env.INTRIGUE_HOME));
+app.setAppUserModelId('app.intrigue.desktop');
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+
+interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number }; link?: Address; /** The last server that got these stories. */ met?: string; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
+const home = app.getPath('userData'), settingsFile = path.join(home, 'settings.json'), dist = path.join(__dirname, '..', 'dist'), icon = path.join(__dirname, 'icon.ico');
+const saved = readSafe(settingsFile, (b) => JSON.parse(b.toString()) as Partial<Settings>) ?? {};
+const settings: Settings = { ...saved, prefs: { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], theme: 'system', seen: {}, ...saved.prefs }, server: { port: 4790, adapter: '', every: 5, ...saved.server } };
+const keep = () => writeSafe(settingsFile, JSON.stringify(settings));
+
+/** The answers given to the installer: `role=` and `data=`. */
+const setup = Object.fromEntries((readSafe(path.join(path.dirname(process.execPath), 'setup.txt'), String) ?? '').replace(/^\ufeff/, '').split(/\r?\n/).map((l) => l.split(/=(.*)/s).slice(0, 2)));
+const isServer = (process.env.INTRIGUE_ROLE ?? setup.role) === 'server';
+/** The server's database is where the installer was told; a client keeps its copy with its settings. */
+const folder = isServer ? path.resolve(process.env.INTRIGUE_DATA ?? (setup.data || path.join(app.getPath('documents'), 'Intrigue'))) : path.join(home, 'copy');
+const files = { doc: path.join(folder, 'stories', 'stories.bin'), base: path.join(folder, 'stories', 'last-sync.bin'), identity: path.join(folder, 'server', 'identity.json') };
+
+let win: BrowserWindow | null = null, tray: Tray | null = null, quitting = false;
+let doc: Y.Doc, media: Media, link: Link | null = null, host: Host | null = null, identity: { key: string; cert: string; team: string } | null = null;
+let unsaved = false, savedAt = 0, problem = '', listening = false, timer: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
+const tell = (channel: string, x?: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, x); };
+
+// ---- Saving. A client saves its copy a second after a change; the server at the pace of its settings. ----
+function save() {
+  if (!unsaved) return;
+  writeDoc(files.doc, doc); if (link) writeDoc(files.base, link.base);
+  unsaved = false; savedAt = Date.now(); if (isServer) tellNet();
+}
+const trySave = () => { try { save(); if (problem.startsWith('Could not save')) { problem = ''; tellNet(); } } catch (e) { problem = `Could not save in ${folder}: ${(e as Error).message}`; tellNet(); } };
+function pace() { clearInterval(timer); if (isServer) timer = setInterval(trySave, settings.server.every * 60e3); }
+
+// ---- Network ----
+const adapters = () => Object.entries(os.networkInterfaces()).map(([name, l]) => ({ name, addresses: (l ?? []).filter((a) => !a.internal && !a.address.startsWith('fe80')).map((a) => a.address).sort((a, b) => Number(a.includes(':')) - Number(b.includes(':'))) })).filter((a) => a.addresses.length);
+function netNow(): Net {
+  if (!host || !identity) return { role: 'client', state: link!.state, problem: link!.problem || problem, files: link!.files, link: { host: settings.link?.host ?? '', port: settings.link?.port ?? 4790, joined: !!settings.link } };
+  const s = settings.server, list = adapters(), ip = list.find((a) => a.name === s.adapter)?.addresses[0], at = !ip ? os.hostname() : ip.includes(':') ? `[${ip}]` : ip;
+  return { role: 'server', state: listening ? 'online' : 'offline', problem, files: 0, server: { ...s, adapters: list, computer: os.hostname(), invite: inviteOf({ host: at, port: s.port, key: identity.team, pin: certFingerprint(identity.cert) }), folder, savedAt, unsaved, people: host.count, atLogin: app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin } };
+}
+let soon: NodeJS.Timeout | undefined;
+function tellNet() { clearTimeout(soon); soon = setTimeout(() => tell('net', netNow()), 50); }
+async function listen() {
+  clearTimeout(retry); listening = false; problem = '';
+  const { port, adapter } = settings.server, ip = adapters().find((a) => a.name === adapter)?.addresses[0];
+  try {
+    if (adapter && !ip) throw new Error(`The network “${adapter}” is not connected.`);
+    await host!.start(port, ip); listening = true;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    problem = code === 'EADDRINUSE' ? `Another program already uses port ${port}. Pick another one in the settings.` : code === 'EACCES' ? `Windows keeps port ${port} for itself. Pick another one in the settings.` : (e as Error).message;
+    retry = setTimeout(() => void listen(), 30e3);
+  }
+  tellNet();
+}
+
+function openCopy() {
+  media = new Media(path.join(folder, 'media')); doc = readDoc(files.doc);
+  doc.on('update', (u: Uint8Array, origin: unknown) => {
+    if (origin !== 'window') tell('update', u);
+    if (!unsaved) { unsaved = true; if (isServer) tellNet(); else setTimeout(trySave, 1000); }
+  });
+  if (isServer) {
+    identity = readSafe(files.identity, (b) => JSON.parse(b.toString()));
+    if (!identity) { identity = { ...makeCertificate(), team: crypto.randomBytes(24).toString('base64url') }; writeSafe(files.identity, JSON.stringify(identity)); }
+    host = new Host(doc, media, identity, (f) => tell('file', f));
+    host.aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin !== 'window') tell('aware', encodeAwarenessUpdate(host!.aware, [...added, ...updated, ...removed])); tellNet(); });
+    savedAt = fs.existsSync(files.doc) ? fs.statSync(files.doc).mtimeMs : 0;
+    pace(); void listen();
+  } else {
+    link = new Link(doc, readDoc(files.base), media, schema, () => settings.prefs.name || os.userInfo().username, { state: tellNet, aware: (u) => tell('aware', u), file: (f) => tell('file', f), conflicts: (n) => tell('conflicts', n) });
+    if (settings.link) link.connect(settings.link);
+  }
+}
+
+// ---- Files served to the window ----
+const thumbs = path.join(home, 'thumbs');
+async function thumb(f: string): Promise<string> {
+  const from = media.path(f), png = /\.(png|gif|webp|avif)$/.test(f), to = path.join(thumbs, `${f}.${png ? 'png' : 'jpg'}`);
+  if (fs.existsSync(to)) return to;
+  try {
+    const i = await nativeImage.createThumbnailFromPath(from, { width: 640, height: 640 }), b = png ? i.toPNG() : i.toJPEG(84);
+    if (!b.length) return from;
+    writeSafe(to, b); return to;
+  } catch { return from; } // Windows has no reader for this kind: use the picture itself
+}
+function sendFile(p: string, type: string, range: string | null): Response {
+  const { size } = fs.statSync(p), m = /^bytes=(\d*)-(\d*)$/.exec(range ?? ''), head = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'max-age=31536000' };
+  const from = m ? (m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))) : 0, to = m && m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (from > to) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+  return new Response(Readable.toWeb(fs.createReadStream(p, { start: from, end: to })) as ReadableStream, { status: m ? 206 : 200, headers: { ...head, 'content-length': String(to - from + 1), ...(m ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}) } });
+}
+async function serve(req: Request): Promise<Response> {
+  const url = new URL(req.url), rel = decodeURIComponent(url.pathname), none = new Response('Not found', { status: 404 });
+  if (url.host === 'media' || url.host === 'thumb') {
+    const f = rel.slice(1); if (!isMedia(f)) return none;
+    if (!media.has(f)) try { await link?.fetch(f); } catch { /* offline, or not sent yet */ }
+    if (!media.has(f)) return none;
+    if (url.host === 'thumb' && kindOf(f) === 'image') { const p = await thumb(f); return sendFile(p, p.endsWith('.jpg') ? 'image/jpeg' : p.endsWith('.png') ? 'image/png' : typeOf(f), null); }
+    return sendFile(media.path(f), typeOf(f), req.headers.get('range'));
+  }
+  const file = path.normalize(path.join(dist, rel === '/' ? 'index.html' : rel));
+  return url.host === 'intrigue' && file.startsWith(dist + path.sep) ? net.fetch(pathToFileURL(file).toString()) : none; // never outside dist/
+}
+
+// ---- Window ----
+function show() { if (!win) return openWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function openWindow() {
+  const b = settings.bounds, area = b && screen.getDisplayMatching(b).workArea, seen = b && area && b.x < area.x + area.width - 80 && b.x + b.width > area.x + 80 && b.y >= area.y - 10 && b.y < area.y + area.height - 80;
+  win = new BrowserWindow({
+    width: 1440, height: 900, ...(seen ? b : {}), minWidth: 980, minHeight: 620, show: false, title: 'Intrigue', icon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#17161b' : '#f3f3f5',
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#eceaf1' : '#1d1b22', height: 52 },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+  });
+  if (settings.max ?? true) win.maximize();
+  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win?.show(); });
+  win.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'F11') win?.setFullScreen(!win.isFullScreen()); });
+  win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) win?.reload(); });
+  win.webContents.on('context-menu', (_e, p) => {
+    const wc = win!.webContents, items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) }));
+    if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+    if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Paste without format', role: 'pasteAndMatchStyle', enabled: p.editFlags.canPaste }); else if (p.selectionText.trim()) items.push({ role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win! });
+  });
+  win.on('session-end', leave);
+  win.on('close', (e) => {
+    settings.bounds = win!.getNormalBounds(); settings.max = win!.isMaximized();
+    if (!isServer || quitting) return;
+    e.preventDefault(); win!.hide(); // the team still needs the server
+    if (!settings.told) { settings.told = true; tray?.displayBalloon({ title: 'Intrigue still serves your team', content: 'Open or quit it from its icon, next to the clock.', iconType: 'info' }); }
+  });
+  win.on('closed', () => { win = null; if (!quitting) app.quit(); });
+  void win.loadURL('app://intrigue/index.html');
+}
+function leave() { try { save(); keep(); } catch (e) { dialog.showErrorBox('Your last changes could not be saved', String((e as Error).message)); } }
+
+if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) app.quit(); // the lock comes first: asking for it is what tells a running copy to quit
+else {
+  app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) app.quit(); else show(); });
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => { link?.close(); void host?.stop(); if (doc) leave(); });
+  app.on('web-contents-created', (_e, wc) => {
+    // Web and mail links go to the programs of the user; the window shows this app only.
+    wc.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+    wc.on('will-navigate', (e, url) => { if (!url.startsWith('app://intrigue/')) e.preventDefault(); });
+    wc.on('will-attach-webview', (e) => e.preventDefault());
+  });
+  void app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    nativeTheme.themeSource = settings.prefs.theme;
+    protocol.handle('app', (r) => serve(r).catch(() => new Response('', { status: 500 })));
+    session.defaultSession.setPermissionRequestHandler((_wc, p, answer) => answer(p === 'clipboard-sanitized-write' || p === 'fullscreen'));
+    try { openCopy(); } catch (e) { dialog.showErrorBox('Intrigue cannot open its database', `${folder}\n\n${(e as Error).message}`); quitting = true; return app.exit(1); }
+    if (isServer) {
+      tray = new Tray(icon); tray.setToolTip('Intrigue server');
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Intrigue', click: show }, { type: 'separator' }, { label: 'Quit and stop serving', click: () => app.quit() }]));
+      tray.on('click', show);
+    }
+    openWindow();
+  });
+}
+
+// ---- What the window asks ----
+ipcMain.handle('load', (): Start => {
+  const version = app.getVersion(), updated = settings.version && newer(version, settings.version) ? version : '';
+  settings.version = version; keep();
+  const here = host ? [...host.aware.getStates().keys()] : [];
+  return { doc: Y.encodeStateAsUpdate(doc), aware: here.length ? encodeAwarenessUpdate(host!.aware, here) : null, prefs: settings.prefs, version, updated, net: netNow() };
+});
+ipcMain.on('update', (_e, u: Uint8Array) => Y.applyUpdate(doc, new Uint8Array(u), 'window'));
+let mineId = 0;
+ipcMain.on('aware', (_e, raw: Uint8Array) => {
+  const u = new Uint8Array(raw); if (!host) return link?.sendAware(u);
+  const before = new Set(host.aware.getStates().keys()); applyAwarenessUpdate(host.aware, u, 'window');
+  // A reloaded window has a new number: the old one leaves at once.
+  for (const id of host.aware.getStates().keys()) if (!before.has(id)) { if (mineId) removeAwarenessStates(host.aware, [mineId], null); mineId = id; }
+});
+let prefsSoon: NodeJS.Timeout | undefined;
+ipcMain.on('prefs', (_e, p: Partial<Prefs>) => { Object.assign(settings.prefs, p); if (p.theme) nativeTheme.themeSource = p.theme; clearTimeout(prefsSoon); prefsSoon = setTimeout(keep, 500); });
+ipcMain.on('frame', (_e, color: string, symbolColor: string) => { try { win?.setTitleBarOverlay({ color, symbolColor }); } catch { /* only the color of the window buttons */ } });
+ipcMain.on('fullscreen', (_e, on: boolean) => win?.setFullScreen(on));
+ipcMain.handle('add-file', async (_e, f: { path?: string; bytes?: Uint8Array; ext?: string }) => {
+  const file = f.path ? await media.addPath(f.path) : await media.add(Readable.from([Buffer.from(f.bytes!)]), f.ext ?? '');
+  host?.announce(file); return { file, kind: kindOf(file) };
+});
+ipcMain.handle('server', async (_e, p: { port?: number; adapter?: string; every?: number; atLogin?: boolean }) => {
+  const s = settings.server;
+  if (p.atLogin !== undefined) app.setLoginItemSettings({ openAtLogin: p.atLogin, args: ['--hidden'] });
+  if (p.port !== undefined && !(Number.isInteger(p.port) && p.port >= 1024 && p.port < 65536)) throw new Error('Pick a port between 1024 and 65535.');
+  const move = (p.port !== undefined && p.port !== s.port) || (p.adapter !== undefined && p.adapter !== s.adapter);
+  Object.assign(s, { port: p.port ?? s.port, adapter: p.adapter ?? s.adapter, every: Math.min(120, Math.max(1, p.every ?? s.every)) }); keep(); pace();
+  if (move) await listen(); else tellNet();
+});
+ipcMain.handle('save-now', () => { save(); });
+ipcMain.handle('new-key', () => { identity!.team = crypto.randomBytes(24).toString('base64url'); writeSafe(files.identity, JSON.stringify(identity)); host!.lock(identity!.team); tellNet(); });
+ipcMain.handle('open-folder', () => { fs.mkdirSync(folder, { recursive: true }); void shell.openPath(folder); });
+ipcMain.handle('join', (_e, p: { invite?: string; host?: string; port?: number; fresh?: boolean }) => {
+  const old = settings.link, to = p.invite !== undefined ? readInvite(p.invite) : old && { ...old, host: p.host?.trim() || old.host, port: p.port ?? old.port };
+  if (!to) throw new Error('This is not an invitation. Copy the whole line from the settings of the server.');
+  // Another team's server: its people must not receive these stories without a decision.
+  if (p.fresh === undefined && settings.met && settings.met !== to.pin && doc.getMap('stories').size) return { other: true };
+  settings.link = to; settings.met = to.pin; keep();
+  if (p.fresh) {
+    link!.close(); unsaved = true; save();
+    fs.renameSync(path.dirname(files.doc), path.join(folder, `stories-before-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}`));
+    unsaved = false; openCopy(); win?.reload();
+  } else link!.connect(to);
+  return {};
+});
+ipcMain.handle('leave', () => { delete settings.link; keep(); link!.close(); tellNet(); });
+
+let offer: Offer | null = null;
+ipcMain.handle('check-update', async () => {
+  const r = await net.fetch('https://api.github.com/repos/SunlayGGX/intrigue/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
+  if (!r.ok) throw new Error(`The update check failed (${r.status}). Try again later.`);
+  const x = (await r.json()) as { tag_name: string; body?: string; assets: { name: string; browser_download_url: string; digest?: string; size: number }[] }, version = x.tag_name.replace(/^v/, ''), a = x.assets.find((f) => f.name === 'Intrigue-setup.exe');
+  offer = a && newer(version, app.getVersion()) ? { url: a.browser_download_url, digest: a.digest, size: a.size, version } : null;
+  return offer && { version, notes: x.body ?? '' };
+});
+// The installer closes this copy (Intrigue.exe --quit) and starts the new one. If it stops before that, nothing changed.
+ipcMain.handle('install-update', async () => {
+  if (!offer) throw new Error('There is no update to install.');
+  save();
+  const file = path.join(app.getPath('temp'), `Intrigue-${offer.version}-setup.exe`);
+  await download((u) => net.fetch(u), offer, file, (share) => tell('progress', share));
+  await new Promise((_ok, fail) => {
+    const p = spawn(file, installerArgs, { detached: true, stdio: 'ignore' });
+    p.on('error', (x) => fail(new Error(`The installer did not start: ${x.message}`)));
+    p.on('exit', () => fail(new Error('The update was not installed. Nothing changed.')));
+    p.unref();
+  });
+});

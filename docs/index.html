@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intrigue: the story of your game as a map</title>
+<meta name="description" content="Plan the story of a game as a map of scenes, choices and pictures. Works offline, syncs with your team. Free for Windows.">
+<meta property="og:title" content="Intrigue">
+<meta property="og:description" content="Plan the story of a game as a map of scenes, choices and pictures, with your team.">
+<meta property="og:image" content="https://sunlayggx.github.io/intrigue/img/map.webp">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg">
+<style>
+@font-face { font-family: Literata; src: url(fonts/literata.woff2); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: 'Instrument Sans'; src: url(fonts/instrument-sans.woff2); font-weight: 400 700; font-display: swap; }
+:root { color-scheme: light dark; --bg: light-dark(#f3f3f5, #17161b); --panel: light-dark(#fff, #1f1e25); --ink: light-dark(#1d1b22, #eceaf1); --soft: light-dark(#55525f, #b0acbc); --line: light-dark(#e2e1e8, #34323d); --thread: light-dark(#d2402b, #ff7059); font: 17px/1.6 'Instrument Sans', 'Segoe UI', sans-serif; color: var(--ink); background: var(--bg); }
+* { box-sizing: border-box; }
+body, h1, h2, h3, p, figure, dl, dd { margin: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--thread); outline-offset: 3px; }
+img { display: block; width: 100%; height: auto; }
+header, main, footer { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+header { display: flex; align-items: center; gap: 12px; padding-block: 20px; font-weight: 650; }
+header img { width: 32px; }
+header a { margin-left: auto; font-weight: 450; }
+h1, h2 { font-family: Literata, Georgia, serif; font-weight: 650; letter-spacing: -0.02em; text-wrap: balance; }
+h1 { font-size: clamp(42px, 6.4vw, 82px); line-height: 1.04; max-width: 15ch; }
+h2 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.15; }
+.lead { font: clamp(19px, 2vw, 23px)/1.5 Literata, Georgia, serif; color: var(--soft); max-width: 36em; margin-top: 20px; }
+.hero { padding-block: 52px 0; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 32px 0 48px; }
+.button { display: inline-block; padding: 14px 24px; border-radius: 12px; background: var(--thread); color: light-dark(#fff, #2a0d07); font-weight: 650; text-decoration: none; font-size: 18px; }
+.button:hover { filter: brightness(1.08); }
+.get span { color: var(--soft); font-size: 15px; }
+figure { border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 24px 60px light-dark(#1d1b2226, #0009); }
+/* Sections are sheets of paper, joined by the red thread, as on the map of the app. */
+section { position: relative; margin-top: 72px; padding: clamp(24px, 4vw, 52px); border-radius: 26px; background: var(--paper); }
+section::before { content: ''; position: absolute; left: clamp(24px, 4vw, 52px); top: -72px; height: 72px; width: 60px; border: solid var(--thread); border-width: 0 0 0 4px; }
+section > p { max-width: 40em; margin: 12px 0 30px; }
+.blue { --paper: light-dark(#dce8f5, #222f40); } .gold { --paper: light-dark(#f6e2b6, #3a2e1a); } .salmon { --paper: light-dark(#fbddd2, #3d2821); } .green { --paper: light-dark(#dceedb, #21342a); } .plain { --paper: var(--panel); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 40px; margin-top: 28px; }
+dt { font-weight: 650; } dd { color: var(--soft); }
+ol { padding-left: 1.3em; margin: 18px 0 0; max-width: 42em; } li { margin: 8px 0; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 26px; padding-block: 56px; color: var(--soft); font-size: 15px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+</style>
+
+<header><img src="icon.svg" alt="" width="32" height="32">Intrigue<a href="https://github.com/SunlayGGX/intrigue">Source on GitHub</a></header>
+<main>
+  <div class="hero">
+    <h1>The story of your game, as a map</h1>
+    <p class="lead">Sections, scenes, player choices and endings on one map, with their pictures. Your team reads it screen by screen, instead of as a 200-page document.</p>
+    <div class="get"><a class="button" href="https://github.com/SunlayGGX/intrigue/releases/latest/download/Intrigue-setup.exe">Download for Windows</a><span>Free and open source. Windows 10 or 11, 64-bit.</span></div>
+    <figure><picture><source srcset="img/map-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/map.webp" width="1600" height="960" alt="The map of a story: two sections as colored sheets, scenes as cards with pictures, and a red line that follows the player through a choice"></picture></figure>
+  </div>
+
+  <section class="blue">
+    <h2>For the people who read it</h2>
+    <p>Press Read. One idea fills the screen, with its picture. The reader takes the choices of the player, sees what they change, and can ask “what if” at the end. A two-minute version tells each scene in one line. Notes for art, level design or sound show up only for the people who need them.</p>
+    <div class="two"><figure><img src="img/read.webp" loading="lazy" width="1600" height="900" alt="Reader: a full-screen picture with the title of a scene and two notes"></figure><figure><img src="img/choice.webp" loading="lazy" width="1600" height="899" alt="Reader: a question to the player with two answers"></figure></div>
+  </section>
+
+  <section class="gold">
+    <h2>For the people who write it</h2>
+    <p>Write on a page or arrange on the map: it is the same story. Mark scenes as mandatory, optional or possible to cut. Leave a gap where you do not know yet. The rhythm view hangs the tension of the story on its tentpoles, and shows where it sags.</p>
+    <figure><picture><source srcset="img/rhythm-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/rhythm.webp" loading="lazy" width="1600" height="960" alt="Rhythm view: a curve of tension over the scenes, held by tentpoles such as Hook, First turn and Midpoint"></picture></figure>
+  </section>
+
+  <section class="salmon">
+    <h2>Pictures everywhere</h2>
+    <p>Every story, section and scene has a moodboard for pictures, videos and notes. Drop files on it, or into the text. The first picture becomes the cover, on the map and in the reader.</p>
+    <figure><picture><source srcset="img/page-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/page.webp" loading="lazy" width="1600" height="960" alt="A scene as a page: cover picture, title, text tools, dialogue and passages that depend on a choice"></picture></figure>
+  </section>
+
+  <section class="green">
+    <h2>Together, also without a network</h2>
+    <p>One computer of the team is the server and keeps the database, in the folder that you choose. The others have a full copy. Work on a train, come back, and both sides are merged. If two people changed the same line, Intrigue shows both and asks.</p>
+    <figure style="max-width: 860px"><img src="img/merge.webp" loading="lazy" width="860" height="316" alt="A title changed on both sides: one version on the left, the other on the right, each with a button to use it"></figure>
+  </section>
+
+  <section class="plain">
+    <h2>Start with your team</h2>
+    <ol>
+      <li>Run the installer on the computer that stays on the most, and pick <b>Server</b>. Choose the folder of the database.</li>
+      <li>In Settings, copy the invitation and send it privately to your teammates. It opens your stories.</li>
+      <li>They install Intrigue as <b>Client</b> and paste the invitation. Done.</li>
+    </ol>
+    <dl>
+      <div><dt>Alone?</dt><dd>Install it as a client and skip the invitation. Everything works on your computer.</dd></div>
+      <div><dt>Private</dt><dd>No account and no cloud. The connection is encrypted, and only your own server is contacted.</dd></div>
+      <div><dt>From home</dt><dd>Clients must be able to reach the server: same network, a VPN, or a port that you open.</dd></div>
+      <div><dt>“Windows protected your PC”</dt><dd>The installer is not signed. Choose <b>More info</b>, then <b>Run anyway</b>.</dd></div>
+    </dl>
+  </section>
+</main>
+<footer><a href="https://github.com/SunlayGGX/intrigue/releases">All versions</a><a href="https://github.com/SunlayGGX/intrigue/issues">Report a problem</a><a href="https://github.com/SunlayGGX/intrigue/blob/main/LICENSE">MIT License</a></footer>
+</html>

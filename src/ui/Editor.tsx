@@ -1,0 +1,110 @@
+// The writing area of a page, and its tools.
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Extension, type Editor as Core } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
+import CollaborationCaret from '@tiptap/extension-collaboration-caret';
+import { Placeholder } from '@tiptap/extensions';
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
+import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import type * as Y from 'yjs';
+import { newId, optionsOf, scenesOf } from '../core/model.ts';
+import { Picture, Speech, Variant, extensions } from '../core/schema.ts';
+import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { whenLabel } from './Prose.tsx';
+import { aware, keepFile, me, pickFiles, toast, touched, undo, useData, useUi } from './store.ts';
+
+function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNode, editor }: NodeViewProps) {
+  return <NodeViewWrapper as="figure" className={cx('in-text', selected && 'selected')} data-drag-handle>
+    <Pic file={a.file} kind={a.kind} text={a.text} style={a.w && a.h ? { aspectRatio: `${a.w} / ${a.h}` } : undefined} />
+    <input className="caption" value={a.text ?? ''} placeholder="Add a caption" aria-label="Caption" onChange={(e) => updateAttributes({ text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') editor.commands.focus(); e.stopPropagation(); }} />
+    <IconButton icon={Trash2} label="Remove from the text" className="float" onClick={deleteNode} />
+  </NodeViewWrapper>;
+}
+function SpeechView({ node, updateAttributes, editor }: NodeViewProps) {
+  return <NodeViewWrapper className="speech"><input value={node.attrs.who} placeholder="WHO" aria-label="Who speaks" contentEditable={false} size={Math.max(4, node.attrs.who.length)} onChange={(e) => updateAttributes({ who: e.target.value.toUpperCase() })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor.commands.focus(); } e.stopPropagation(); }} /><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
+}
+function VariantView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
+  const d = useData(), when = node.attrs.when as string[];
+  const unwrap = () => { const at = getPos(); if (at !== undefined) editor.chain().focus().insertContentAt({ from: at, to: at + node.nodeSize }, node.content.toJSON()).run(); };
+  return <NodeViewWrapper as="section" className="variant"><div className="when" contentEditable={false}><Menu className="when-pick" button={<><Split size={13} />{whenLabel(d, when)}<ChevronDown size={13} /></>} label="Which answers show this passage"><OptionPicker value={when} onToggle={(id, on) => updateAttributes({ when: on ? [...when, id] : when.filter((x) => x !== id) })} /><hr /><Item icon={RemoveFormatting} onClick={unwrap}>Always show this passage</Item></Menu></div><NodeViewContent /></NodeViewWrapper>;
+}
+/** Every answer of the story, by scene, to tick. */
+export function OptionPicker({ value, onToggle, not }: { value: string[]; onToggle(id: string, on: boolean): void; /** A scene that cannot depend on itself. */ not?: string }) {
+  const d = useData(), { story } = useUi(), scenes = scenesOf(d, story).filter((s) => s.id !== not && optionsOf(d, s.id).length);
+  if (!scenes.length) return <p className="hint pad">No choice in this story yet. Open the scene where the player chooses, and add answers under “Player choice”.</p>;
+  return <div className="picker">{scenes.map((s) => <div key={s.id}><h4>{s.ask || s.title || 'Untitled'}</h4>{optionsOf(d, s.id).map((o) => { const on = value.includes(o.id); return <button type="button" key={o.id} role="checkbox" aria-checked={on} className={cx('item', on && 'on')} onClick={() => onToggle(o.id, !on)}><span className="tick">{on && <Check size={13} strokeWidth={3} />}</span><span>{o.label || 'Unnamed answer'}</span></button>; })}</div>)}</div>;
+}
+
+const FONTS = [['Literata', 'Literata Variable'], ['Instrument Sans', 'Instrument Sans Variable'], ['Fraunces', 'Fraunces Variable'], ['Lexend (easy to read)', 'Lexend Variable'], ['Atkinson Hyperlegible', 'Atkinson Hyperlegible'], ['Courier Prime (script)', 'Courier Prime'], ['Caveat (handwritten)', 'Caveat Variable']] as const;
+const SIZES = ['13px', '15px', '18px', '22px', '28px', '36px', '48px'];
+/** Readable on light and on dark. */
+const INKS = ['#d9412c', '#b9791a', '#8a7a12', '#3f8a4d', '#1f8a8a', '#3b78b5', '#7a5cc4', '#c9527f', '#85808c'], MARKS = ['#f2d44c66', '#8fd39a66', '#8fc1f066', '#f3a3c466', '#f5b08a66', '#b9a4ee66'];
+
+function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { editor.on('transaction', tick); return () => void editor.off('transaction', tick); }, [editor]);
+  const c = () => editor.chain().focus(), is = (n: string, a?: object) => editor.isActive(n, a), look = editor.getAttributes('textStyle'), empty = editor.state.selection.empty;
+  const kind = is('heading', { level: 1 }) ? 'Title' : is('heading', { level: 2 }) ? 'Heading' : is('heading', { level: 3 }) ? 'Small heading' : is('speech') ? 'Dialogue' : is('blockquote') ? 'Quote' : 'Text';
+  const font = FONTS.find(([, f]) => look.fontFamily?.includes(f))?.[0].replace(/ \(.*/, '') ?? 'Font';
+  const [url, setUrl] = useState('');
+  const link = (close: () => void) => { const s = url.trim(), href = !s ? '' : /^(https?:|mailto:)/i.test(s) ? s : /^[^\s@/]+@[^\s@]+$/.test(s) ? `mailto:${s}` : `https://${s}`; close(); if (!href) c().extendMarkRange('link').unsetLink().run(); else if (empty && !is('link')) c().insertContent({ type: 'text', text: s, marks: [{ type: 'link', attrs: { href } }] }).run(); else c().extendMarkRange('link').setLink({ href }).run(); };
+  const picture = async () => { for (const f of await pickFiles()) try { c().insertContent({ type: 'picture', attrs: { ...(await keepFile(f)), text: '' } }).run(); } catch (e) { toast((e as Error).message, true); } };
+  const b = (icon: typeof Bold, label: string, name: string, run: () => void) => <IconButton icon={icon} size={16} label={label} on={is(name)} onClick={run} />;
+  return <div className="tools" role="toolbar" aria-label="Text format" onMouseDown={(e) => { if ((e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('[popover]')) e.preventDefault(); }}>
+    <Menu className="pick" button={<>{kind}<ChevronDown size={14} /></>} label="Paragraph style">
+      <Item on={kind === 'Text'} onClick={() => c().clearNodes().setParagraph().run()}>Text</Item>
+      {([1, 2, 3] as const).map((level) => <Item key={level} on={is('heading', { level })} onClick={() => c().setHeading({ level }).run()}><b style={{ fontSize: 22 - level * 3 }}>{['Title', 'Heading', 'Small heading'][level - 1]}</b></Item>)}
+      <Item on={is('speech')} hint="MIRA: …" onClick={() => c().setNode('speech').run()}>Dialogue</Item>
+      <Item on={is('blockquote')} onClick={() => c().toggleBlockquote().run()}>Quote</Item>
+    </Menu>
+    <Menu className="pick" button={<>{font}<ChevronDown size={14} /></>} label="Font">{FONTS.map(([name, f]) => <Item key={f} on={look.fontFamily?.includes(f)} onClick={() => c().setFontFamily(`'${f}'`).run()}><span style={{ fontFamily: `'${f}'` }}>{name}</span></Item>)}<hr /><Item onClick={() => c().unsetFontFamily().run()}>Default font</Item></Menu>
+    <Menu className="pick" button={<>{parseInt(look.fontSize) || 'Size'}<ChevronDown size={14} /></>} label="Font size">{SIZES.map((s) => <Item key={s} on={look.fontSize === s} onClick={() => c().setFontSize(s).run()}>{parseInt(s)}</Item>)}<hr /><Item onClick={() => c().unsetFontSize().run()}>Default size</Item></Menu>
+    <i />
+    {b(Bold, 'Bold (Ctrl+B)', 'bold', () => c().toggleBold().run())}{b(Italic, 'Italic (Ctrl+I)', 'italic', () => c().toggleItalic().run())}{b(Underline, 'Underline (Ctrl+U)', 'underline', () => c().toggleUnderline().run())}{b(Strikethrough, 'Strikethrough', 'strike', () => c().toggleStrike().run())}
+    <Menu className="icon" button={<Baseline size={16} style={{ color: look.color }} />} label="Text color"><div className="swatches">{INKS.map((x) => <button key={x} type="button" aria-label={`Color ${x}`} style={{ background: x }} onClick={() => c().setColor(x).run()} />)}</div><Item onClick={() => c().unsetColor().run()}>Default color</Item></Menu>
+    <Menu className="icon" button={<Highlighter size={16} />} label="Highlight"><div className="swatches">{MARKS.map((x) => <button key={x} type="button" aria-label={`Highlight ${x}`} style={{ background: x }} onClick={() => c().setBackgroundColor(x).run()} />)}</div><Item onClick={() => c().unsetBackgroundColor().run()}>No highlight</Item></Menu>
+    <Menu className={cx('icon', is('link') && 'on')} button={<Link2 size={16} />} label="Link">{(close) => <form className="link-form" onSubmit={(e) => { e.preventDefault(); link(close); }}><input autoFocus defaultValue={editor.getAttributes('link').href ?? ''} placeholder="Paste a link" aria-label="Address of the link" onFocus={(e) => setUrl(e.target.value)} onChange={(e) => setUrl(e.target.value)} /><button className="btn main">Set link</button></form>}</Menu>
+    <i />
+    {b(List, 'Bullet list', 'bulletList', () => c().toggleBulletList().run())}{b(ListOrdered, 'Numbered list', 'orderedList', () => c().toggleOrderedList().run())}{b(Quote, 'Quote', 'blockquote', () => c().toggleBlockquote().run())}
+    <Menu className="icon" button={editor.isActive({ textAlign: 'center' }) ? <AlignCenter size={16} /> : editor.isActive({ textAlign: 'right' }) ? <AlignRight size={16} /> : <AlignLeft size={16} />} label="Align">{([['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight]] as const).map(([a, I]) => <Item key={a} icon={I} on={editor.isActive({ textAlign: a })} onClick={() => c().setTextAlign(a).run()}>{a[0].toUpperCase() + a.slice(1)}</Item>)}</Menu>
+    <IconButton icon={Minus} size={16} label="Divider" onClick={() => c().setHorizontalRule().run()} />
+    <IconButton icon={RemoveFormatting} size={16} label="Clear format" onClick={() => c().unsetAllMarks().clearNodes().run()} />
+    <i />
+    <IconButton icon={ImagePlus} size={16} label="Picture or video in the text" onClick={() => void picture()} />
+    <IconButton icon={Split} size={16} label="Passage that depends on a choice" on={is('variant')} onClick={() => (is('variant') ? c().lift('variant').run() : c().wrapIn('variant').run())} />
+    <IconButton icon={MessageSquarePlus} size={16} label="Comment the selected words" disabled={empty} onClick={onRemark} />
+  </div>;
+}
+
+const caret = (user: Record<string, string>) => { const c = document.createElement('span'), l = document.createElement('span'); c.className = 'caret'; c.style.borderColor = l.style.background = user.color; l.textContent = user.name; c.append(l); return c; };
+
+export function Editor({ id, body, onRemark, onPick, focus, after }: { id: string; body: Y.XmlFragment; /** Words selected for a comment: its id, and the words. */ onRemark(id: string, quote: string): void; onPick(remark: string): void; focus: string; after?: ReactNode }) {
+  const pick = useRef(onPick), soon = useRef(0); pick.current = onPick;
+  // The history belongs to the window: take back the listeners that this editor adds to it.
+  const before = useMemo(() => new Set((undo as unknown as { _observers: Map<string, Set<unknown>> })._observers.get('stack-item-added')), []);
+  useEffect(() => () => { const l = (undo as unknown as { _observers: Map<string, Set<never>> })._observers.get('stack-item-added'); for (const f of [...(l ?? [])]) if (!before.has(f)) undo.off('stack-item-added', f); }, [before]);
+  const editor = useEditor({
+    extensions: [
+      ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
+      Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
+      CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
+      Placeholder.configure({ placeholder: 'Write what happens. Drop pictures here. Type “MIRA: ” for a line of dialogue.' }),
+      Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
+    ],
+    editorProps: {
+      attributes: { class: 'prose', 'aria-label': 'Text', spellcheck: 'true' },
+      handleClick: (_v, _p, e) => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-remark]'); if (r) pick.current(r.dataset.remark!); return false; },
+      handlePaste: (v, e) => files(v.state.selection.from, e.clipboardData), handleDrop: (v, e, _s, moved) => !moved && files(v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.selection.from, e.dataTransfer),
+    },
+  }, [body]);
+  function files(at: number, d: DataTransfer | null) {
+    const l = [...(d?.files ?? [])]; if (!l.length || d?.types.includes('text/rtf')) return false; // Word also offers a picture of the text
+    void (async () => { for (const f of l) try { const attrs = await keepFile(f); editor?.chain().insertContentAt(at, { type: 'picture', attrs: { ...attrs, text: '' } }).run(); } catch (e) { toast((e as Error).message, true); } })();
+    return true;
+  }
+  useEffect(() => { if (focus) document.querySelector(`[data-remark="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focus, editor]);
+  if (!editor) return null;
+  const remark = () => { const { from, to } = editor.state.selection, quote = editor.state.doc.textBetween(from, to, ' ').slice(0, 200), r = newId(); if (!quote.trim()) return; editor.chain().setMark('remark', { id: r }).run(); onRemark(r, quote); };
+  return <div className="editor"><style>{focus ? `[data-remark="${CSS.escape(focus)}"] { background: var(--thread-soft); }` : ''}</style><Tools editor={editor} onRemark={remark} /><EditorContent editor={editor} />{after}</div>;
+}

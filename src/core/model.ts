@@ -1,0 +1,134 @@
+// The shape of the shared data: one Yjs document, one root map per table, one Y.Map per row.
+// Rows are never removed, only marked `gone`, so that a deletion can always be undone or argued about after a merge.
+import * as Y from 'yjs';
+
+export const TABLES = ['stories', 'sections', 'scenes', 'options', 'poles', 'pins', 'comments', 'conflicts'] as const;
+export type Table = (typeof TABLES)[number];
+
+interface Row { id: string; story: string; gone?: number }
+interface Page extends Row { title: string; hook: string; ord: number; cover?: string; at?: number; by?: string }
+export type Story = Page;
+export interface Section extends Page { tint: number }
+export interface Scene extends Page {
+  section: string;
+  /** `gap`: a hole in the story, still to be written. */
+  kind: 'scene' | 'gap' | 'ending';
+  need: 'must' | 'optional';
+  cut: 'keep' | 'maybe' | 'cut';
+  /** The tentpole this scene holds up. */
+  pole?: string;
+  /** Tension, 1 to 5. */
+  heat: number;
+  tags: string[];
+  /** The question put to the player; the answers are the rows of `options`. */
+  ask?: string;
+  /** Options that lead here. Several of one choice: any of them. Several choices: one of each. */
+  onlyIf: string[];
+}
+export interface Option extends Row { scene: string; label: string; effect: string; ord: number }
+export interface Pole extends Row { name: string; at: number; help: string }
+export type Job = 'all' | 'art' | 'level' | 'sound';
+export interface Pin extends Row {
+  on: string; kind: 'image' | 'video' | 'note'; text: string; job: Job; ord: number; by: string; at: number;
+  file?: string; w?: number; h?: number;
+  /** Place on the free board, once somebody moved it. */
+  x?: number; y?: number; size?: number;
+}
+export interface Comment extends Row { on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
+export interface Conflict extends Row { table: Table; row: string; field: string; mine: unknown; theirs: unknown; by: string; at: number }
+export interface Rows { stories: Story; sections: Section; scenes: Scene; options: Option; poles: Pole; pins: Pin; comments: Comment; conflicts: Conflict }
+export type Data = { [T in Table]: Map<string, Rows[T]> };
+
+export const JOBS: Record<Job, string> = { all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
+/** Tables whose rows have a rich text `body`. */
+export const hasBody = (t: Table) => t === 'stories' || t === 'sections' || t === 'scenes';
+
+export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
+export const table = (doc: Y.Doc, t: Table) => doc.getMap<Y.Map<unknown>>(t);
+export const bodyOf = (doc: Y.Doc, t: Table, id: string) => table(doc, t).get(id)?.get('body') as Y.XmlFragment | undefined;
+
+export function insert<T extends Table>(doc: Y.Doc, t: T, row: Omit<Rows[T], 'id'> & { id?: string }): string {
+  const id = row.id ?? newId(), m = new Y.Map<unknown>();
+  for (const [k, v] of Object.entries(row)) if (v !== undefined && k !== 'id') m.set(k, v);
+  if (hasBody(t)) m.set('body', new Y.XmlFragment());
+  table(doc, t).set(id, m);
+  return id;
+}
+/** Writes the fields that really change; `undefined` removes a field. */
+export function patch<T extends Table>(doc: Y.Doc, t: T, id: string, p: Partial<Rows[T]>) {
+  const m = table(doc, t).get(id);
+  if (m) for (const [k, v] of Object.entries(p)) if (v === undefined) { if (m.has(k)) m.delete(k); } else if (!same(m.get(k), v)) m.set(k, v);
+}
+export const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+export function plain<T extends Table>(id: string, m: Y.Map<unknown>): Rows[T] {
+  const o: Record<string, unknown> = { id };
+  for (const [k, v] of m.entries()) if (k !== 'body') o[k] = v;
+  return o as unknown as Rows[T];
+}
+export const emptyData = () => Object.fromEntries(TABLES.map((t) => [t, new Map()])) as unknown as Data;
+export function readAll(doc: Y.Doc): Data {
+  const d = emptyData();
+  for (const t of TABLES) for (const [id, m] of table(doc, t)) (d[t] as Map<string, unknown>).set(id, plain(id, m));
+  return d;
+}
+
+const byOrd = (a: { ord: number; id: string }, b: { ord: number; id: string }) => a.ord - b.ord || (a.id < b.id ? -1 : 1);
+const list = <R extends Row>(m: Map<string, R>, keep: (r: R) => boolean) => [...m.values()].filter((r) => !r.gone && keep(r));
+export const storiesOf = (d: Data) => list(d.stories, () => true).sort(byOrd);
+export const sectionsOf = (d: Data, story: string) => list(d.sections, (s) => s.story === story).sort(byOrd);
+export const scenesIn = (d: Data, section: string) => list(d.scenes, (s) => s.section === section).sort(byOrd);
+/** Every scene in the order of the story. */
+export const scenesOf = (d: Data, story: string) => sectionsOf(d, story).flatMap((s) => scenesIn(d, s.id));
+export const optionsOf = (d: Data, scene: string) => list(d.options, (o) => o.scene === scene).sort(byOrd);
+export const polesOf = (d: Data, story: string) => list(d.poles, (p) => p.story === story).sort((a, b) => a.at - b.at);
+export const pinsOf = (d: Data, on: string) => list(d.pins, (p) => p.on === on).sort(byOrd);
+export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on).sort((a, b) => a.at - b.at);
+export const conflictsOf = (d: Data, story: string) => list(d.conflicts, (c) => c.story === story);
+
+/** The picture that stands for a page: the chosen one, else the first of its board. */
+export function coverOf(d: Data, page: { id: string; cover?: string }): Pin | undefined {
+  const pins = pinsOf(d, page.id).filter((p) => p.kind !== 'note');
+  return pins.find((p) => p.id === page.cover) ?? pins.find((p) => p.kind === 'image') ?? pins[0];
+}
+
+/** Order number for a row dropped at `index` among `rows` (already without the moved row). Renumbers them if there is no room left. */
+export function ordAt<R extends { id: string; ord: number }>(rows: R[], index: number, renumber: (id: string, ord: number) => void): number {
+  const a = rows[index - 1]?.ord, b = rows[index]?.ord;
+  if (a === undefined) return b === undefined ? 1 : b - 1;
+  if (b === undefined) return a + 1;
+  if (b - a > 1e-6) return (a + b) / 2;
+  rows.forEach((r, i) => renumber(r.id, i < index ? i : i + 1));
+  return index;
+}
+
+/** Classic ways to hold a story up. `at` is the usual place, from 0 (first scene) to 1 (last). */
+export const STRUCTURES: { name: string; about: string; poles: [name: string, at: number, help: string][] }[] = [
+  { name: 'Three acts', about: 'Seven tentpoles. The safe default for most games.', poles: [
+    ['Hook', 0, 'Makes the player want to know more.'],
+    ['Inciting incident', 0.12, 'Something breaks the normal world.'],
+    ['First turn', 0.25, 'The hero commits. No way back.'],
+    ['Midpoint', 0.5, 'What we believed turns out to be wrong.'],
+    ['Low point', 0.75, 'Everything seems lost.'],
+    ['Climax', 0.9, 'The final confrontation.'],
+    ['Resolution', 1, 'The new normal, and what it cost.']] },
+  { name: "Hero's journey", about: 'Twelve steps, for a quest.', poles: [
+    ['Ordinary world', 0, 'Who the hero is before it all.'], ['Call to adventure', 0.08, 'The quest shows up.'], ['Refusal', 0.13, 'The hero hesitates.'],
+    ['Mentor', 0.18, 'Someone gives advice or a tool.'], ['Crossing the threshold', 0.25, 'Into the unknown.'], ['Tests, allies, enemies', 0.37, 'Learning the rules.'],
+    ['Approach', 0.45, 'Getting close to the danger.'], ['Ordeal', 0.5, 'Facing the greatest fear.'], ['Reward', 0.6, 'Something is won.'],
+    ['The road back', 0.75, 'The consequences catch up.'], ['Resurrection', 0.9, 'The last and hardest test.'], ['Return', 1, 'Home, changed.']] },
+  { name: 'Four parts', about: 'Kishōtenketsu: a twist instead of a conflict. Good for short or gentle games.', poles: [
+    ['Introduction', 0, 'People and place.'], ['Development', 0.3, 'We get to know them.'], ['Twist', 0.65, 'Something from elsewhere changes the meaning.'], ['Conclusion', 1, 'Both sides come together.']] },
+];
+
+export interface Me { name: string; color: string }
+/** A new story, ready to write in: tentpoles, one section, one scene. */
+export function createStory(doc: Y.Doc, title: string, ord: number, me: Me): { story: string; scene: string } {
+  const story = newId(), stamp = { at: Date.now(), by: me.name };
+  insert(doc, 'stories', { id: story, story, title, hook: '', ord, ...stamp });
+  for (const [name, at, help] of STRUCTURES[0].poles) insert(doc, 'poles', { story, name, at, help });
+  const section = insert(doc, 'sections', { story, title: 'Opening', hook: '', ord: 1, tint: 0, ...stamp });
+  return { story, scene: insert(doc, 'scenes', newScene(story, section, 1, me)) };
+}
+export const newScene = (story: string, section: string, ord: number, me: Me): Omit<Scene, 'id'> =>
+  ({ story, section, ord, title: '', hook: '', kind: 'scene', need: 'must', cut: 'keep', heat: 3, tags: [], onlyIf: [], at: Date.now(), by: me.name });

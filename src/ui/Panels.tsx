@@ -1,0 +1,118 @@
+// Search, settings, conflicts, deleted pages, tentpoles, and the first minutes with the app.
+import { COLORS } from '../core/bridge.ts';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, Copy, CornerDownRight, FileText, FolderOpen, Image, Layers, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, type LucideIcon } from 'lucide-react';
+import type { Json } from '../core/merge.ts';
+import { STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data, type Table } from '../core/model.ts';
+import { search, type Hit, type HitKind } from '../core/search.ts';
+import { Dialog, Field, IconButton, Item, Menu, Segments, ago, cx } from './bits.tsx';
+import { titleOf } from './Outline.tsx';
+import { Prose, whenLabel } from './Prose.tsx';
+import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi } from './store.ts';
+
+const close = () => go({ panel: '' });
+const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], section: ['Section', Layers], scene: ['Scene', FileText], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare] };
+const Marked = ({ text, marks }: { text: string; marks: [number, number][] }) => { const out: ReactNode[] = []; let at = 0; for (const [a, b] of marks) { if (a < at) continue; out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>); at = b; } return <>{out}{text.slice(at)}</>; };
+
+export function SearchPanel() {
+  const d = useData(), u = useUi(), [q, setQ] = useState(''), [kind, setKind] = useState<HitKind | ''>(''), [at, setAt] = useState(0), list = useRef<HTMLDivElement>(null);
+  const all = useMemo(() => search(d, q, (id) => digest(id).text, u.story), [d, q]), kinds = [...new Set(all.map((h) => h.kind))], hits = kind ? all.filter((h) => h.kind === kind) : all, many = storiesOf(d).length > 1;
+  const open = (h: Hit) => { const comment = h.kind === 'comment', pin = h.kind === 'picture'; go({ panel: pin ? 'board' : '', story: h.story, page: h.page, view: 'page', focus: comment || pin ? h.id : '', ...(comment ? { side: true, tab: 'comments' as const } : h.kind === 'note' ? { side: true, tab: 'notes' as const } : {}) }); };
+  useEffect(() => setAt(0), [q, kind]);
+  useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [at]);
+  return <Dialog bare title="Search" className="search" onClose={close}><label className="search-box"><Glass size={18} /><input autoFocus value={q} placeholder="Scenes, words, notes, comments, tags…" aria-label="Search" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1)); else if (e.key === 'ArrowUp') setAt((n) => Math.max(0, n - 1)); else if (e.key === 'Enter' && hits[at]) open(hits[at]); else return; e.preventDefault(); }} /></label>
+    {kinds.length > 1 && <div className="kinds"><button className={cx('tag', !kind && 'on')} onClick={() => setKind('')}>All {all.length}</button>{kinds.map((k) => <button key={k} className={cx('tag', kind === k && 'on')} onClick={() => setKind(kind === k ? '' : k)}>{KIND[k][0]} {all.filter((h) => h.kind === k).length}</button>)}</div>}
+    <div className="hits" ref={list}>{hits.map((h, i) => { const [name, I] = KIND[h.kind]; return <button key={`${h.kind}${h.id}`} className={cx(i === at && 'on')} onClick={() => open(h)} onMouseMove={() => setAt(i)}><I size={16} strokeWidth={1.7} /><span><b>{h.title}</b><small><Marked text={h.line} marks={h.marks} /></small></span><em>{name}{many && h.story !== u.story && `, ${d.stories.get(h.story)?.title}`}</em></button>; })}
+      {q.trim() && !hits.length && <p className="empty">Nothing has all of these words. Try fewer of them.</p>}</div></Dialog>;
+}
+
+function You() {
+  const p = useCell(prefs);
+  return <section><h3>You</h3><div className="form"><label>Your name<input value={p.name} placeholder="Shown on your comments" onChange={(e) => setPrefs({ name: e.target.value })} /></label><div className="label">Your color<div className="swatches">{COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={p.color === c} style={{ background: c }} onClick={() => setPrefs({ color: c })}>{p.color === c && <Check size={14} color="#fff" />}</button>)}</div></div>
+    <div className="label">Appearance<Segments label="Appearance" value={p.theme} options={[{ id: 'system', name: 'System' }, { id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }]} onChange={(theme) => setPrefs({ theme })} /></div></div></section>;
+}
+const attempt = (f: () => Promise<unknown>) => f().catch((e: Error) => toast(e.message, true));
+export const stateText = (n: ReturnType<typeof useCell<typeof net.value>>) => n.role === 'server' ? (n.state === 'online' ? (n.server!.people ? `Serving ${n.server!.people} ${n.server!.people === 1 ? 'teammate' : 'teammates'}` : 'Serving, nobody else is connected') : 'Not serving') : { none: 'On this computer only', connecting: 'Connecting…', online: n.files ? `Online, ${n.files} ${n.files === 1 ? 'file' : 'files'} to copy` : 'Online, everything is shared', offline: 'Offline, your work is safe here' }[n.state];
+
+function ServerSettings() {
+  const n = useCell(net), s = n.server!, [port, setPort] = useState(String(s.port)), [copied, setCopied] = useState(false), chosen = s.adapters.find((a) => a.name === s.adapter);
+  const save = () => { if (Number(port) !== s.port) void bridge.server({ port: Number(port) }).catch((e: Error) => { toast(e.message, true); setPort(String(s.port)); }); };
+  return <><section><h3>Server</h3><p className={cx('state', n.state)}><i className="dot" />{stateText(n)}{n.problem && <small>{n.problem}</small>}</p>
+    <div className="form"><div className="label">Network to listen on<Menu className="pick wide" button={<>{s.adapter ? `${s.adapter} (${chosen?.addresses[0] ?? 'not connected'})` : 'Every network'}</>} label="Network to listen on"><Item on={!s.adapter} hint={s.computer} onClick={() => attempt(() => bridge.server({ adapter: '' }))}>Every network</Item>{s.adapters.map((a) => <Item key={a.name} on={a.name === s.adapter} hint={a.addresses[0]} onClick={() => attempt(() => bridge.server({ adapter: a.name }))}>{a.name}</Item>)}</Menu></div>
+      <label>Port<input inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /></label></div>
+    <p className="hint">Reachable at {[s.computer, ...(chosen ? [chosen] : s.adapters).map((a) => a.addresses[0])].map((a) => `${a}:${s.port}`).join(', ')}</p></section>
+    <section><h3>Invite your team</h3><p className="hint">Each teammate pastes this line in Intrigue on their computer. It opens your stories: send it privately.</p><div className="invite"><code>{s.invite}</code><button className="btn main" onClick={() => { void navigator.clipboard.writeText(s.invite); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? 'Copied' : 'Copy'}</button></div>
+      <Menu className="btn quiet" button={<><RefreshCw size={16} />Replace the invitation</>} label="Replace the invitation"><p className="hint pad">Everybody is disconnected and needs the new line to come back.</p><Item danger onClick={() => attempt(() => bridge.newKey())}>Replace it</Item></Menu></section>
+    <section><h3>Database</h3><p className="hint path">{s.folder}</p><div className="form"><label>Save every<span className="unit"><input type="number" min={1} max={120} defaultValue={s.every} onBlur={(e) => attempt(() => bridge.server({ every: Number(e.target.value) || 5 }))} />minutes</span></label></div>
+      <div className="line"><button className="btn" disabled={!s.unsaved} onClick={() => attempt(() => bridge.saveNow())}><Save size={16} />{s.unsaved ? 'Save now' : 'Saved'}</button><button className="btn quiet" onClick={() => void bridge.openFolder()}><FolderOpen size={16} />Open the folder</button>{s.savedAt > 0 && <small>Last save {ago(s.savedAt)}</small>}</div>
+      <label className="check"><input type="checkbox" checked={s.atLogin} onChange={(e) => attempt(() => bridge.server({ atLogin: e.target.checked }))} />Start serving when Windows starts</label></section></>;
+}
+export function Join({ onDone }: { onDone?(): void }) {
+  const [text, setText] = useState(''), [other, setOther] = useState(false), [bad, setBad] = useState('');
+  const join = (fresh?: boolean) => bridge.join({ invite: text, fresh }).then((r) => { if (r.other) setOther(true); else { setText(''); setOther(false); setBad(''); onDone?.(); } }, (e: Error) => setBad(e.message));
+  if (other) return <div className="ask-box"><p>This computer holds stories from another server. Share them with this team too?</p><div className="line"><button className="btn main" onClick={() => void join(true)}>No, start with an empty copy</button><button className="btn" onClick={() => void join(false)}>Yes, bring them along</button><button className="btn quiet" onClick={() => setOther(false)}>Cancel</button></div><small className="hint">The current copy stays in the data folder either way.</small></div>;
+  return <form className="join" onSubmit={(e) => { e.preventDefault(); void join(); }}><input value={text} placeholder="Paste the invitation" aria-label="Invitation" spellCheck={false} onChange={(e) => { setText(e.target.value); setBad(''); }} /><button className="btn main" disabled={!text.trim()}>Join</button>{bad && <p className="bad">{bad}</p>}</form>;
+}
+function ClientSettings() {
+  const n = useCell(net), l = n.link!, [host, setHost] = useState(l.host), [port, setPort] = useState(String(l.port));
+  useEffect(() => { setHost(l.host); setPort(String(l.port)); }, [l.host, l.port]);
+  const save = () => { if (l.joined && (host.trim() !== l.host || Number(port) !== l.port)) attempt(() => bridge.join({ host, port: Number(port) })); };
+  return <section><h3>Your team’s server</h3><p className={cx('state', n.state)}><i className="dot" />{stateText(n)}{n.problem && <small>{n.problem}</small>}</p>
+    {l.joined && <><div className="form"><label>Address of the server<input value={host} spellCheck={false} onChange={(e) => setHost(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /></label><label>Port<input inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /></label></div></>}
+    <p className="hint">{l.joined ? 'Another invitation replaces this server.' : 'Paste the line that the owner of the server sent you. Until then, everything stays on this computer.'}</p><Join />
+    <div className="line"><button className="btn quiet" onClick={() => void bridge.openFolder()}><FolderOpen size={16} />Open the local copy</button>{l.joined && <button className="btn quiet" onClick={() => attempt(() => bridge.leave())}>Disconnect</button>}</div></section>;
+}
+function Updates() {
+  const [s, setS] = useState<{ busy?: string; found?: { version: string; notes: string } | null; bad?: string }>({});
+  const check = () => { setS({ busy: 'Checking…' }); bridge.checkUpdate().then((found) => setS({ found }), (e: Error) => setS({ bad: e.message })); };
+  const install = () => { setS({ ...s, busy: 'Downloading…' }); bridge.installUpdate((n) => setS((x) => ({ ...x, busy: n < 1 ? `Downloading, ${Math.round(n * 100)}%` : 'Installing. Intrigue comes back by itself.' }))).catch((e: Error) => setS({ bad: e.message })); };
+  return <section><h3>Updates</h3><p className="hint">You have Intrigue {about.version}.{s.found === null && ' It is the latest version.'}</p>{s.bad && <p className="bad">{s.bad}</p>}
+    {s.found && !s.busy && <div className="ask-box"><p><b>Intrigue {s.found.version} is ready.</b> It installs by itself and brings you back here.</p>{s.found.notes && <pre>{s.found.notes.slice(0, 1200)}</pre>}<button className="btn main" onClick={install}>Update now</button></div>}
+    {s.busy ? <p className="state connecting"><i className="dot" />{s.busy}</p> : !s.found && <button className="btn" onClick={check}><RefreshCw size={16} />Check for updates</button>}</section>;
+}
+export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You />{n.role === 'server' ? <ServerSettings /> : <ClientSettings />}<Updates /></Dialog>; }
+
+const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'In it', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Answer', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place' };
+const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
+const say = (d: Data, field: string, v: unknown): string => v === null || v === undefined || v === '' ? 'Empty' : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job'].includes(field) && WORDS[String(v)]) || String(v);
+/** Only the blocks that differ, so that the eye finds the clash at once. */
+function differing(mine: Json, theirs: Json): [Json[], Json[]] { const a = mine.content ?? [], b = theirs.content ?? [], ka = new Set(a.map((x) => JSON.stringify(x))), kb = new Set(b.map((x) => JSON.stringify(x))); return [a.filter((x) => !kb.has(JSON.stringify(x))), b.filter((x) => !ka.has(JSON.stringify(x)))]; }
+function Clash({ c }: { c: Conflict }) {
+  const d = useData(), row = d[c.table].get(c.row) as { on?: string; scene?: string; title?: string; kind?: string; name?: string; label?: string } | undefined, page = rowOf(d, row?.on ?? row?.scene ?? c.row), body = c.field === 'body', [mine, theirs] = body ? differing(c.mine as Json, c.theirs as Json) : [[], []];
+  const side = (which: 'mine' | 'theirs', blocks: Json[]) => <div className="version"><h4>{which === 'mine' ? `${c.by}, while offline` : 'The team'}{which === 'theirs' && c.field !== 'gone' && <small>shown now</small>}</h4>{body ? (blocks.length ? <Prose blocks={blocks} data={d} /> : <p className="hint">Removed this part</p>) : <p>{c.field === 'gone' && !c[which] ? 'Keep it, there is new work in it' : say(d, c.field, c[which])}</p>}<button className="btn" onClick={() => decide(c, which)}>Use this one</button></div>;
+  return <article className="clash"><header><b>{page ? titleOf(page) : row?.name ?? row?.label ?? 'Untitled'}</b><span>{FIELDS[c.field] ?? c.field}</span><small>{ago(c.at)}</small></header><div>{side('mine', mine)}{side('theirs', theirs)}</div></article>;
+}
+export function Conflicts() {
+  const d = useData(), u = useUi(), list = conflictsOf(d, u.story);
+  return <Dialog wide title="Changed on both sides" onClose={close}><p className="hint">Everything else was merged. For these, two people changed the same thing while apart: pick what stays. You can undo a choice with Ctrl+Z.</p>{list.map((c) => <Clash key={c.id} c={c} />)}{!list.length && <p className="empty"><Check size={24} />All settled.</p>}</Dialog>;
+}
+
+export function Trash() {
+  const d = useData(), u = useUi(), gone = (['stories', 'sections', 'scenes'] as const).flatMap((t) => [...d[t].values()].filter((x) => x.gone && (t === 'stories' || x.story === u.story)).map((x) => ({ t: t as Table, x }))).sort((a, b) => b.x.gone! - a.x.gone!);
+  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{t === 'stories' ? 'Story' : t === 'sections' ? 'Section with its scenes' : 'Scene'}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { const section = t === 'scenes' ? d.sections.get((x as { section?: string }).section ?? '') : undefined; if (section?.gone) restore('sections', section.id); restore(t, x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
+}
+
+export function Poles() {
+  const d = useData(), u = useUi(), poles = polesOf(d, u.story), usual = (name: string) => STRUCTURES.flatMap((s) => s.poles).find((p) => p[0] === name)?.[2];
+  const use = (s: (typeof STRUCTURES)[number]) => act(() => {
+    // Tentpoles with the same name keep their scene; the others go.
+    for (const p of poles) if (!s.poles.some(([n]) => n === p.name)) { patch(doc, 'poles', p.id, { gone: Date.now() }); for (const x of now().scenes.values()) if (x.pole === p.id) patch(doc, 'scenes', x.id, { pole: undefined }); }
+    for (const [name, at, help] of s.poles) { const had = poles.find((p) => p.name === name); if (had) patch(doc, 'poles', had.id, { at, help }); else insert(doc, 'poles', { story: u.story, name, at, help }); }
+  });
+  return <Dialog title="Tentpoles" onClose={close}><p className="hint">The big moments that hold the story up. Pick a structure, then rename, add or remove what you like.</p>
+    <div className="structures">{STRUCTURES.map((s) => { const on = s.poles.length === poles.length && s.poles.every(([n]) => poles.some((p) => p.name === n)); return <button key={s.name} className={cx(on && 'on')} onClick={() => use(s)}><b>{s.name}</b><small>{s.about}</small></button>; })}</div>
+    {poles.map((p) => <div className="pole-row" key={p.id}><input className="percent" type="number" min={0} max={100} aria-label={`Usual place of ${p.name}, in percent`} value={Math.round(p.at * 100)} onChange={(e) => typing(() => patch(doc, 'poles', p.id, { at: Math.max(0, Math.min(100, Number(e.target.value))) / 100 }))} /><span>%</span><div><Field value={p.name} label="Name" onChange={(v) => typing(() => patch(doc, 'poles', p.id, { name: v }))} /><Field className="effect" value={p.help} label={usual(p.name) ?? 'What it is for'} onChange={(v) => typing(() => patch(doc, 'poles', p.id, { help: v }))} /></div><IconButton icon={Trash2} size={15} label={`Remove ${p.name}`} onClick={() => act(() => patch(doc, 'poles', p.id, { gone: Date.now() }))} /></div>)}
+    <button className="btn quiet" onClick={() => act(() => insert(doc, 'poles', { story: u.story, name: 'New tentpole', at: 0.5, help: '' }))}><Plus size={16} />Tentpole</button></Dialog>;
+}
+
+export function newStory(title = '') { const ids = act(() => createStory(doc, title, (storiesOf(now()).at(-1)?.ord ?? 0) + 1, me())); go({ story: ids.story, page: ids.story, view: 'page', panel: '' }); }
+export async function example() { const { makeExample } = await import('./example.ts'); const id = await makeExample(); go({ story: id, page: '', view: 'map', panel: '' }); }
+
+/** Before the first story: who you are, and where the stories are. */
+export function Welcome() {
+  const n = useCell(net), p = useCell(prefs), [busy, setBusy] = useState(false), named = !!p.name.trim(), waiting = n.role === 'client' && n.link?.joined;
+  return <div className="welcome"><div><h1>Intrigue</h1><p>The story of your game as a map, a page, and something your team wants to read.</p>
+    <You />
+    {n.role === 'client' && <section><h3>Join your team</h3>{waiting ? <p className={cx('state', n.state)}><i className="dot" />{n.state === 'online' ? 'Connected. No story there yet.' : stateText(n)}{n.problem && <small>{n.problem}</small>}</p> : <Join />}</section>}
+    <section><h3>{n.role === 'client' ? 'Or start here' : 'Start'}</h3><div className="line"><button className="btn main" disabled={!named} onClick={() => newStory()}><Plus size={16} />New story</button><button className="btn" disabled={!named || busy} onClick={() => { setBusy(true); void example().catch((e: Error) => toast(e.message, true)).finally(() => setBusy(false)); }}><CornerDownRight size={16} />{busy ? 'Painting the pictures…' : 'Open an example'}</button></div>{!named && <p className="hint">Type your name first, so that your team knows who wrote what.</p>}</section></div></div>;
+}

@@ -1,0 +1,190 @@
+// The window's side of the shared document: reading it from React, changing it with undo, and who else is here.
+import { useSyncExternalStore } from 'react';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
+import * as Y from 'yjs';
+import type { Bridge, Net, Prefs } from '../core/bridge.ts';
+import { readBody, settle, type Json } from '../core/merge.ts';
+import * as M from '../core/model.ts';
+import { schema } from '../core/schema.ts';
+import { countWords, minutes, optionsIn, plainText } from '../core/text.ts';
+
+export const bridge = (window as unknown as { bridge: Bridge }).bridge;
+export const doc = new Y.Doc(), aware = new Awareness(doc);
+
+/** A value that React components can watch. */
+export class Cell<T> {
+  value: T; private subs = new Set<() => void>();
+  constructor(v: T) { this.value = v; }
+  set(v: T) { this.value = v; this.subs.forEach((f) => f()); }
+  watch = (f: () => void) => { this.subs.add(f); return () => void this.subs.delete(f); };
+}
+export const useCell = <T,>(c: Cell<T>): T => useSyncExternalStore(c.watch, () => c.value);
+
+export type View = 'map' | 'rhythm' | 'page';
+export type Tab = 'about' | 'notes' | 'comments';
+export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles' | 'read' | 'board';
+export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** A comment or pin to bring into view. */ focus: string }
+export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', focus: '' });
+export const useUi = () => useCell(ui);
+export const go = (p: Partial<Ui>) => { const v = { ...ui.value, ...p }; if (p.page && p.page !== ui.value.page && !('focus' in p)) v.focus = ''; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
+
+export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'system', seen: {} });
+export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
+export const me = (): M.Me => ({ name: prefs.value.name || 'Someone', color: prefs.value.color });
+export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0 });
+export const about = { version: '', updated: '' };
+
+// ---- Data. Rows are read once and kept until they change; texts are read when somebody asks. ----
+const data = new Cell<M.Data>(M.emptyData());
+export const now = () => data.value;
+export const useData = () => useCell(data);
+export interface Digest { json: Json; text: string; words: number; options: string[]; pictures: { file: string; kind: string; text: string }[] }
+const digests = new Map<string, Digest>(), texts = new Cell(0);
+const NONE: Digest = { json: { type: 'doc' }, text: '', words: 0, options: [], pictures: [] };
+const tableOf = (id: string): M.Table | null => (['scenes', 'sections', 'stories'] as const).find((t) => M.table(doc, t).has(id)) ?? null;
+export const bodyFor = (id: string) => { const t = tableOf(id); return t ? M.bodyOf(doc, t, id) : undefined; };
+export function digest(id: string): Digest {
+  let d = digests.get(id);
+  if (!d) {
+    const f = bodyFor(id); if (!f) return NONE;
+    const json = readBody(f), text = plainText(json);
+    const pictures = (json.content ?? []).filter((n) => n.type === 'picture').map((n) => n.attrs as unknown as Digest['pictures'][number]);
+    digests.set(id, d = { json, text, words: countWords(text), options: optionsIn(json), pictures });
+  }
+  return d;
+}
+/** Renders again when any text changes. */
+export const useTexts = () => useCell(texts);
+export const minutesFor = (d: M.Data, s: { id: string; hook: string }) => minutes(digest(s.id).words + countWords(s.hook), M.pinsOf(d, s.id).length);
+let textsSoon = 0;
+for (const t of M.TABLES) M.table(doc, t).observeDeep((events) => {
+  const rows = new Set<string>(); let words = false;
+  for (const e of events) {
+    if (!e.path.length) for (const id of e.changes.keys.keys()) { rows.add(id); digests.delete(id); words = true; }
+    else if (e.path.length === 1) { rows.add(String(e.path[0])); if (e.changes.keys.has('body')) digests.delete(String(e.path[0])); }
+    else { digests.delete(String(e.path[0])); words = true; }
+  }
+  if (words && !textsSoon) textsSoon = window.setTimeout(() => { textsSoon = 0; texts.set(texts.value + 1); }, 150);
+  if (!rows.size) return;
+  const next = new Map(data.value[t] as Map<string, unknown>), all = M.table(doc, t);
+  for (const id of rows) { const m = all.get(id); if (m) next.set(id, M.plain(id, m)); else next.delete(id); }
+  data.set({ ...data.value, [t]: next });
+});
+
+// ---- Changes and undo. One history for everything: words, order, pictures, answers. ----
+const LOCAL = 'local';
+export const undo = new Y.UndoManager(M.TABLES.map((t) => M.table(doc, t)), { trackedOrigins: new Set([LOCAL, ySyncPluginKey]), captureTimeout: 600 });
+undo.destroy = () => {}; // an editor that closes would end the history of the whole window
+export const history = new Cell({ undo: false, redo: false });
+const told = () => history.set({ undo: undo.undoStack.length > 0, redo: undo.redoStack.length > 0 });
+undo.on('stack-item-added', (e) => { if (!e.stackItem.meta.has('page')) e.stackItem.meta.set('page', ui.value.page); told(); });
+undo.on('stack-item-popped', (e) => { told(); const page = e.stackItem.meta.get('page') as string | undefined, r = page && rowOf(now(), page); if (r && !r.gone && page !== ui.value.page) go({ page, story: r.story }); });
+undo.on('stack-cleared', told);
+/** One change, one step back. */
+export function act<T>(f: () => T): T { undo.stopCapturing(); const r = doc.transact(f, LOCAL); undo.stopCapturing(); return r; }
+/** Typing in a field: letters typed in one go are undone in one go. */
+export const typing = (f: () => void) => doc.transact(f, LOCAL);
+export const stamp = () => ({ at: Date.now(), by: me().name });
+
+export type PageRow = (M.Story | M.Section | M.Scene) & { tint?: number };
+export const rowOf = (d: M.Data, id: string): PageRow | undefined => d.scenes.get(id) ?? d.sections.get(id) ?? d.stories.get(id);
+export const kindOfPage = (d: M.Data, id: string) => (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : 'story');
+export function edit(id: string, p: Partial<M.Scene & M.Section>, typed = false) {
+  const t = tableOf(id); if (t) (typed ? typing : act)(() => M.patch(doc, t, id, { ...p, ...stamp() } as never));
+}
+/** The text of a page changed: say when and by whom, outside of the history. */
+export const touched = (id: string) => { const t = tableOf(id); if (t) doc.transact(() => M.patch(doc, t, id, stamp() as never), 'stamp'); };
+
+export function addScene(section: string, index: number, more: Partial<M.Scene> = {}): string {
+  const s = now().sections.get(section)!, rows = M.scenesIn(now(), section);
+  return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...more }));
+}
+export function addSection(story: string): string {
+  const rows = M.sectionsOf(now(), story);
+  return act(() => M.insert(doc, 'sections', { story, title: '', hook: '', ord: ordFor('sections', rows, rows.length), tint: rows.length % 8, ...stamp() }));
+}
+const ordFor = (t: M.Table, rows: { id: string; ord: number }[], index: number) => M.ordAt(rows, index, (id, ord) => M.patch(doc, t, id, { ord } as never));
+export function moveScene(id: string, section: string, index: number) {
+  const all = M.scenesIn(now(), section), was = all.findIndex((s) => s.id === id), rows = all.filter((s) => s.id !== id), at = was >= 0 && was < index ? index - 1 : index;
+  if (was === at) return;
+  act(() => M.patch(doc, 'scenes', id, { section, ord: ordFor('scenes', rows, at) }));
+}
+export function moveSection(id: string, index: number) {
+  const s = now().sections.get(id)!, all = M.sectionsOf(now(), s.story), was = all.findIndex((x) => x.id === id), rows = all.filter((x) => x.id !== id), at = was < index ? index - 1 : index;
+  if (was !== at) act(() => M.patch(doc, 'sections', id, { ord: ordFor('sections', rows, at) }));
+}
+export function remove(t: M.Table, id: string) {
+  const row = now()[t].get(id) as { story: string; section?: string } | undefined;
+  act(() => M.patch(doc, t, id, { gone: Date.now() } as never));
+  if (ui.value.page === id) go({ page: row?.section ?? (row && row.story !== id ? row.story : '') });
+}
+export const restore = (t: M.Table, id: string) => act(() => M.patch(doc, t, id, { gone: undefined } as never));
+export const decide = (c: M.Conflict, side: 'mine' | 'theirs') => act(() => settle(schema, doc, c, side));
+
+/** The hole and the answers that lead to a scene are edited here, so that the last one removed frees it. */
+export function setOnlyIf(scene: string, option: string, on: boolean) {
+  const s = now().scenes.get(scene); if (!s) return;
+  edit(scene, { onlyIf: on ? [...new Set([...s.onlyIf, option])] : s.onlyIf.filter((x) => x !== option) });
+}
+
+export async function addFiles(on: string, files: Iterable<File>, at?: { x: number; y: number }): Promise<M.Pin[]> {
+  const out: M.Pin[] = [], story = rowOf(now(), on)?.story; if (!story) return out;
+  for (const f of files) {
+    try {
+      const { file, kind } = await bridge.addFile(f), size = await measure(file, kind), last = M.pinsOf(now(), on).at(-1)?.ord ?? 0;
+      const pin = { story, on, kind, file, ...size, text: '', job: 'all' as const, ord: last + 1, by: me().name, at: Date.now(), ...(at ? { x: at.x + out.length * 30, y: at.y + out.length * 30 } : {}) };
+      out.push({ ...pin, id: act(() => { const id = M.insert(doc, 'pins', pin); M.patch(doc, tableOf(on)!, on, stamp() as never); return id; }) });
+    } catch (e) { toast((e as Error).message, true); }
+  }
+  return out;
+}
+/** Keeps a file and measures it, for a picture inside a text. */
+export async function keepFile(f: File) { const { file, kind } = await bridge.addFile(f); return { file, kind, ...(await measure(file, kind)) }; }
+const measure = (file: string, kind: string) => new Promise<{ w: number; h: number }>((ok, fail) => {
+  const src = `app://media/${file}`, bad = () => fail(new Error('This file cannot be shown. Save it as PNG, JPEG or MP4 and try again.'));
+  if (kind === 'video') { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => (v.videoWidth ? ok({ w: v.videoWidth, h: v.videoHeight }) : bad()); v.onerror = bad; v.src = src; }
+  else { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = bad; i.src = src; }
+});
+export const pickFiles = () => new Promise<File[]>((ok) => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm,video/quicktime'; i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
+
+// ---- What this person has not read yet ----
+export type News = '' | 'new' | 'changed';
+export const newsOf = (p: Prefs, row: { id: string; at?: number; by?: string }): News => (!row.at || row.by === p.name || row.at <= (p.seen[row.id] ?? 0) ? '' : p.seen[row.id] ? 'changed' : 'new');
+export const markSeen = (...ids: string[]) => { const p = prefs.value, fresh = ids.filter((id) => { const r = rowOf(now(), id); return r?.at && r.at > (p.seen[id] ?? 0); }); if (fresh.length) setPrefs({ seen: { ...p.seen, ...Object.fromEntries(fresh.map((id) => [id, Date.now()])) } }); };
+
+// ---- Messages at the bottom of the window ----
+export const toasts = new Cell<{ id: number; text: string; bad?: boolean; undo?: boolean }[]>([]);
+export function toast(text: string, bad = false, undoable = false) { const id = Math.random(); toasts.set([...toasts.value.slice(-2), { id, text, bad, undo: undoable }]); setTimeout(() => toasts.set(toasts.value.filter((t) => t.id !== id)), bad ? 9000 : 5000); }
+
+// ---- The other computers ----
+/** Files that just arrived, for pictures that were waiting. */
+export const arrived = new EventTarget();
+export interface Person { id: number; name: string; color: string; page: string }
+export const people = new Cell<Person[]>([]);
+const iAm = () => { const { name, color } = me(); aware.setLocalStateField('user', { name, color }); };
+aware.on('change', () => people.set([...aware.getStates()].filter(([id, s]) => id !== doc.clientID && s.user).map(([id, s]) => ({ id, name: String(s.user.name), color: String(s.user.color), page: String(s.page ?? '') }))));
+aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin === 'local') bridge.aware(encodeAwarenessUpdate(aware, [...added, ...updated, ...removed])); });
+ui.watch(() => { if (aware.getLocalState()?.page !== ui.value.page) aware.setLocalStateField('page', ui.value.page); });
+doc.on('update', (u: Uint8Array, origin: unknown) => { if (origin !== 'remote') bridge.update(u); });
+
+export async function start() {
+  bridge.on({
+    update: (u) => Y.applyUpdate(doc, new Uint8Array(u), 'remote'),
+    aware: (u) => applyAwarenessUpdate(aware, new Uint8Array(u), 'remote'),
+    file: (f) => arrived.dispatchEvent(new CustomEvent('file', { detail: f })),
+    conflicts: (n) => { toast(`${n === 1 ? 'One thing was' : `${n} things were`} changed both here and by the team while you were apart.`); go({ panel: 'conflicts' }); },
+    net: (n) => {
+      const was = net.value.state; net.set(n);
+      if (n.role === 'client' && was === 'online' && n.state !== 'online') removeAwarenessStates(aware, [...aware.getStates().keys()].filter((i) => i !== doc.clientID), 'offline');
+      if (was !== 'online' && n.state === 'online') bridge.aware(encodeAwarenessUpdate(aware, [doc.clientID]));
+    },
+  });
+  const s = await bridge.load();
+  about.version = s.version; about.updated = s.updated; net.set(s.net); prefs.set(s.prefs);
+  Y.applyUpdate(doc, new Uint8Array(s.doc), 'remote'); if (s.aware) applyAwarenessUpdate(aware, new Uint8Array(s.aware), 'remote');
+  iAm();
+  const stories = M.storiesOf(now()), story = stories.find((x) => x.id === s.prefs.story) ?? stories[0], page = story && s.prefs.page ? rowOf(now(), s.prefs.page) : undefined;
+  ui.set({ ...ui.value, story: story?.id ?? '', page: page && !page.gone && page.story === story?.id ? page.id : '', view: s.prefs.view ?? 'map', side: s.prefs.side ?? true, outline: s.prefs.outline ?? true });
+  aware.setLocalStateField('page', ui.value.page);
+}
