@@ -1,4 +1,6 @@
 // Writing and arranging, by hand: format, dialogue, pictures, drag on the map, choices, cuts, deleted pages, keys.
+import fs from 'node:fs';
+import path from 'node:path';
 import { open, step, end } from './open.mjs';
 
 const a = await open({ role: 'client' }), { page: p, shot } = a, must = (ok, why) => { if (!ok) throw new Error(why); }, has = (s) => p.waitForFunction((x) => document.body.innerText.includes(x), s), order = () => p.$$eval('.outline .row.scene > span:not(.bead)', (l) => l.map((x) => x.textContent));
@@ -22,6 +24,12 @@ await step('a choice, and a new scene behind an answer', async () => {
 });
 await step('delete and restore', async () => { await p.click('.outline >> text=Second boat'); await p.click('.side >> text=About'); await p.click('.about > footer .icon'); await p.waitForTimeout(200); must(!(await order()).includes('Second boat'), 'still there'); await p.click('.outline footer .icon'); await p.click('.line-item:has-text("Second boat") >> text=Restore'); await p.waitForTimeout(200); must((await order()).includes('Second boat'), 'not restored'); });
 await step('search finds words inside a scene', async () => { await p.keyboard.press('Escape'); await p.keyboard.press('Control+k'); await p.fill('.search input', 'who there'); await has('Who is there?'); await p.keyboard.press('Enter'); await p.waitForSelector('.page'); must(await p.inputValue('.page > .title') === 'Third boat', 'wrong page'); });
+await step('a video plays as a cover, in the text and full screen', async () => {
+  const b64 = await p.evaluate(async () => { const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm' }), parts = []; r.ondataavailable = (e) => parts.push(e.data); r.start(); for (let i = 0; i < 40; i++) { g.fillStyle = `hsl(${i * 9} 70% 50%)`; g.fillRect(0, 0, 320, 180); await new Promise((ok) => setTimeout(ok, 40)); } await new Promise((ok) => { r.onstop = ok; r.stop(); }); const u = new Uint8Array(await new Blob(parts).arrayBuffer()); let t = ''; for (const x of u) t += String.fromCharCode(x); return btoa(t); });
+  const file = path.join(a.home, 'walk.webm'); fs.writeFileSync(file, Buffer.from(b64, 'base64')); const pick = async (sel) => { const [f] = await Promise.all([p.waitForEvent('filechooser'), p.click(sel)]); await f.setFiles(file); }, plays = (sel) => p.waitForFunction((q) => { const v = document.querySelector(q); return v && v.videoWidth === 320 && v.currentTime > 0.05; }, sel);
+  await pick('.block .drop'); await plays('.hero video'); await p.click('.page .tiptap p'); await pick('.tools [aria-label^="Picture"], .tools [aria-label*="icture"]'); await p.waitForFunction(() => document.querySelector('.tiptap .in-text video')?.videoWidth === 320);
+  await p.click('.gallery figure > button'); await p.waitForFunction(() => document.querySelector('.lightbox video')?.videoWidth === 320); await shot('w6 video'); await p.keyboard.press('Escape');
+});
 await step('dark mode', async () => { await p.click('.bar [aria-label="Settings"]'); await p.click('.settings >> text=Dark'); await shot('w5 dark'); must(await p.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), 'window is not dark'); await p.keyboard.press('Escape'); });
 await step('no error in the window', async () => { if (a.errors.length) throw new Error(a.errors.join('\n')); });
 await a.quit(); end();
