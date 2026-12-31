@@ -6,10 +6,11 @@ import { buffer } from 'node:stream/consumers';
 import type { Schema } from '@tiptap/pm/model';
 import { WebSocket } from 'ws';
 import * as Y from 'yjs';
+import type { Asks, Duty } from '../core/assistant.ts';
 import { mergeApart } from '../core/merge.ts';
 import { pinned, type Address } from './cert.ts';
 import { mediaIn, type Media } from './media.ts';
-import { ACK, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
+import { ACK, AI, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
 
 export type LinkState = 'none' | 'connecting' | 'online' | 'offline';
 export interface LinkEvents { state(): void; aware(u: Uint8Array): void; file(f: string): void; conflicts(n: number): void }
@@ -19,7 +20,7 @@ export class Link {
   /** What the server is known to have. Its difference with `doc` is the work done offline. */
   base: Y.Doc;
   /** When the server last had everything from here, and when it last wrote its database: by the clock of this computer. */
-  syncedAt = 0; savedAt = 0; private asked: ((bad?: string) => void)[] = [];
+  syncedAt = 0; savedAt = 0; /** The models at work on the server. */ ai: Record<Duty, string> = { check: '', explain: '' }; private asked: ((bad?: string) => void)[] = [];
   private ws: WebSocket | null = null; private to: Address | null = null; private unsure: Uint8Array[] = []; private wait = 1e3;
   private timers: { retry?: NodeJS.Timeout; files?: NodeJS.Timeout; quiet?: NodeJS.Timeout } = {};
   private coming = new Map<string, Promise<void>>(); private busy = false; private again = false;
@@ -36,7 +37,7 @@ export class Link {
 
   connect(to: Address) { this.close(); this.to = to; this.wait = 1e3; this.open(); }
   close() { this.to = null; clearTimeout(this.timers.retry); this.drop(); this.set('none'); }
-  private drop() { const w = this.ws; this.ws = null; this.unsure = []; this.files = 0; this.asked.splice(0).forEach((f) => f('The connection to the server was lost. Your work is safe on this computer.')); clearTimeout(this.timers.quiet); clearTimeout(this.timers.files); w?.removeAllListeners(); w?.on('error', () => {}); w?.terminate(); }
+  private drop() { const w = this.ws; this.ws = null; this.unsure = []; this.files = 0; this.ai = { check: '', explain: '' }; this.asked.splice(0).forEach((f) => f('The connection to the server was lost. Your work is safe on this computer.')); clearTimeout(this.timers.quiet); clearTimeout(this.timers.files); w?.removeAllListeners(); w?.on('error', () => {}); w?.terminate(); }
   private lost(why: string) {
     this.drop(); if (!this.to) return;
     this.set('offline', why);
@@ -71,6 +72,7 @@ export class Link {
       else if (m[0] === ACK) { const u = this.unsure.shift(); if (u) Y.applyUpdate(this.base, u); this.inStep(); }
       else if (m[0] === AWARE) this.on.aware(data);
       else if (m[0] === FILE) this.filesSoon();
+      else if (m[0] === AI) { this.ai = JSON.parse(new TextDecoder().decode(data)); this.on.state(); }
       else if (m[0] === SAVE) { const x = JSON.parse(new TextDecoder().decode(data)) as { ago: number | null; yours?: boolean; bad?: string }; this.savedAt = x.ago === null ? 0 : Date.now() - x.ago; if (x.yours) this.asked[0]?.(x.bad && `The server could not save: ${x.bad}`); this.on.state(); }
     });
   }
@@ -86,13 +88,19 @@ export class Link {
   }
   sendAware(u: Uint8Array) { if (this.state === 'online') this.ws!.send(pack(AWARE, u)); }
 
-  private request(method: string, path: string, headers: Record<string, string | number> = {}, body?: string | fs.ReadStream): Promise<IncomingMessage> {
+  private request(method: string, path: string, headers: Record<string, string | number> = {}, body?: string | fs.ReadStream, signal?: AbortSignal): Promise<IncomingMessage> {
     const to = this.to; if (!to) return Promise.reject(new Error('Not connected'));
     return new Promise((ok, fail) => {
-      const q = https.request({ host: to.host.replace(/^\[|\]$/g, ''), port: to.port, method, path, headers: { authorization: `Bearer ${to.key}`, ...headers }, createConnection: pinned(to.pin) as never }, (r) => { if (r.statusCode! < 300) return ok(r); r.resume(); fail(new Error(String(r.statusCode))); });
+      const q = https.request({ host: to.host.replace(/^\[|\]$/g, ''), port: to.port, method, path, headers: { authorization: `Bearer ${to.key}`, ...headers }, signal, createConnection: pinned(to.pin) as never }, (r) => { if (r.statusCode! < 300) return ok(r); if (r.statusCode === 503) return void buffer(r).then((b) => fail(new Error(JSON.parse(b.toString()))), fail); r.resume(); fail(new Error(String(r.statusCode))); });
       q.on('error', fail);
       if (body instanceof fs.ReadStream) body.on('error', (e) => q.destroy(e)).pipe(q); else q.end(body);
     });
+  }
+  /** Asks the model of the server; the answer comes in pieces. */
+  async *ask<K extends keyof Asks>(kind: K, ask: Asks[K], signal: AbortSignal): AsyncGenerator<string> {
+    if (this.state !== 'online') throw new Error('The model is on the server, and the server is not connected.');
+    const body = JSON.stringify(ask), r = await this.request('POST', `/ai/${kind}`, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }, body, signal); r.setEncoding('utf8');
+    for await (const part of r) yield part as string;
   }
   /** Fetches a file from the server, once even if asked twice. */
   fetch(f: string): Promise<void> {

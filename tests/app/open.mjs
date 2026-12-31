@@ -14,11 +14,13 @@ function crowded() {
   const name = (e) => `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} “${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 30)}”`;
   const cut = (r, e) => { let [l, t, x, b] = [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)]; for (let p = e; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflow !== 'visible') { const q = p.getBoundingClientRect(); l = Math.max(l, q.left); t = Math.max(t, q.top); x = Math.min(x, q.right); b = Math.min(b, q.bottom); } return x - l > 3 && b - t > 3 ? { l, t, x, b } : null; };
   const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }), onMap = (e) => !!e.closest('.react-flow__viewport'), meets = (p, q) => ({ l: Math.max(p.l, q.l), t: Math.max(p.t, q.t), x: Math.min(p.x, q.x), b: Math.min(p.b, q.b) });
-  const buttons = layers.flatMap((l) => [...l.querySelectorAll('button, a, input, textarea')]).filter(shown).map((e) => ({ e, r: cut(e.getBoundingClientRect(), e) })).filter((x) => x.r);
+  const buttons = layers.flatMap((l) => [...l.querySelectorAll('button, a, input, .field')]).filter(shown).map((e) => ({ e, r: cut(e.getBoundingClientRect(), e) })).filter((x) => x.r);
   for (const { e, r } of buttons) {
     if (r.x > area.right && r.t < area.height) bad.add(`${name(e)} is under the buttons of the window`);
     for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5]]) { const h = document.elementFromPoint(r.l + (r.x - r.l) * fx, r.t + (r.b - r.t) * fy); if (h && !e.contains(h) && !h.contains(e) && !(onMap(e) && !onMap(h)) && !h.closest('.toasts, .tools, .float')) bad.add(`${name(e)} is covered by ${name(h)}`); }
   }
+  for (const e of document.querySelectorAll('.menu:popover-open')) { const r = e.getBoundingClientRect(); if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.add(`${name(e)} sticks out of the window`); }
+  for (const e of document.querySelectorAll('.segments button')) if (shown(e) && e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right) bad.add(`${name(e)} sticks out of its bar`);
   const panels = [...layer.querySelectorAll('.map-tools, .legend, .react-flow__minimap, .papers, .read > .icon'), ...document.querySelectorAll('.toasts p')].filter(shown).map((e) => { const r = e.getBoundingClientRect(); return { e, r: { l: r.left, t: r.top, x: r.right, b: r.bottom } }; });
   panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { const m = meets(a.r, b.r); if (m.x > m.l && m.b > m.t) bad.add(`${name(a.e)} covers ${name(b.e)}`); }));
   const texts = [], range = document.createRange();
@@ -43,6 +45,8 @@ export async function open({ role = 'client', home = fresh(), data = path.join(h
   const look = async (name) => { for (const x of await page.evaluate(crowded)) crowds.add(`${name}: ${x}`); }, shot = async (name) => { await page.waitForTimeout(450); await page.screenshot({ path: path.join(out, `${name}.png`) }); await look(name); };
   return { app, page, errors, crowds, home, data, look, shot, quit: async () => { const done = new Promise((ok) => app.process().once('exit', ok)); await app.evaluate(({ app: a }) => a.quit()).catch(() => {}); await done; } };
 }
+/** What is written in a field. */
+export const val = (page, sel) => page.$eval(sel, (e) => [...e.children].map((x) => x.textContent).join('\n'));
 let failed = 0;
 export async function step(name, f) { const t = Date.now(); try { await f(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${String(e.stack ?? e).split('\n').slice(0, 24).join('\n      ')}`); } }
 export const end = () => { console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0); };

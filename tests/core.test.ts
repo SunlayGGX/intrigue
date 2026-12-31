@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
+import { contextFor, languageOf, readMistakes } from '../src/core/assistant.ts';
 import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { around, bodyOf, chapterNumber, chaptersOf, conflictsOf, contextOf, createStory, insert, isLive, linkTo, newScene, ordAt, patch, readAll, scenesOf, sectionsOf, type Move, type Scene } from '../src/core/model.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, isLive, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
 import { called, finder } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
-import { fold, plainText, screens, speakers } from '../src/core/text.ts';
+import { anchor, fold, isBlank, plainText, screens, speakers } from '../src/core/text.ts';
 
 const me = { name: 'Ana', color: '#000000' };
 const p = (text: string): Json => ({ type: 'paragraph', attrs: { textAlign: null }, content: text ? [{ type: 'text', text }] : undefined });
@@ -225,4 +226,54 @@ test('names in a text: pseudonyms, parts of a name, capitals, accents, and no gu
   assert.equal(search(d, 'ghost', () => '', f.story)[0].id, mira);
   insert(f.d, 'items', { story: f.story, on: f.a, label: 'Row a boat', detail: '', ord: 1, tutorial: true }); assert.deepEqual(search(readAll(f.d), 'tutorial', () => '', f.story).map((x) => x.id), [f.a], 'every scene with a tutorial');
   assert.deepEqual(finder(readAll(new Y.Doc()), 'x')('Anything'), []);
+});
+test('words of the glossary are found in every form, whatever their capitals', () => {
+  const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), term = insert(d, 'sheets', { story, kind: 'term', title: 'Stormcaller', hook: 'Sings to the weather', aka: ['stormcallers', 'the singers'], ord: 1, tint: 0 });
+  const find = finder(readAll(d), story), found = (t: string) => find(t).map((x) => t.slice(x.from, x.to));
+  assert.deepEqual(found('Two STORMCALLERS met a stormcaller near the singers.'), ['STORMCALLERS', 'stormcaller', 'the singers']);
+  assert.equal(called(readAll(d), story, 'term', 'Stormcallers'), term); assert.deepEqual(found('a stormcalling'), []);
+});
+test('the language of a line is told by its small words', () => {
+  for (const [t, l] of [['The captain is late.', 'English'], ['Le capitaine est en retard.', 'French'], ["J'sais pas, moi.", 'French'], ["I don't know.", 'English'], ['levier', 'English'], ['Room for one more?', 'English'], ["Y a personne là-haut.", 'French']] as const) assert.equal(languageOf(t), l, t);
+});
+test('the answers of the checker are placed in the text, and nonsense is left out', () => {
+  const say = (...l: [string, string][]) => JSON.stringify({ mistakes: l.map(([quote, fix]) => ({ quote, fix, kind: 'grammar', why: 'x' })) }), cut = (t: string, a: string, names?: Parameters<typeof readMistakes>[2]) => readMistakes(t, a, names).map((m) => [t.slice(m.from, m.to), m.fix, m.from]);
+  assert.deepEqual(cut('The bridge is to weak.', say(['to weak', 'too weak'])), [['to', 'too', 14]], 'only the words that change');
+  assert.deepEqual(cut('He go. He go.', say(['go', 'goes'], ['go', 'goes'], ['go', 'goes'])), [['go', 'goes', 3], ['go', 'goes', 10]], 'the same words twice');
+  assert.deepEqual(cut('Mira c’est perdue.', say(["c'est", "s'est"])), [['c’est', 's’est', 5]], 'the apostrophe of the text stays');
+  assert.deepEqual(cut('The ingots go.', say(['go', 'goes'])), [['go', 'goes', 11]], 'never inside a word');
+  assert.deepEqual(cut('Zorblat are here.', say(['Zorblat', 'Robert'], ['Zorblat are', 'Zorblat is'], ['missing', 'x'], ['here', 'here']), [{ from: 0, to: 7, sheet: 'z' }]), [['are', 'is', 8]], 'names stay, absent and equal words are nothing');
+  assert.deepEqual(cut('A b.', 'not json'), []); assert.deepEqual(cut('A b.', '{"mistakes":[{"quote":3},null]}'.replace(',null', '')), []);
+});
+test('an explanation is tied to its words, through formats and over several paragraphs', () => {
+  const bold = { type: 'paragraph', content: [{ type: 'text', text: 'She looks ' }, { type: 'text', text: 'at the lever', marks: [{ type: 'bold' }] }, { type: 'text', text: ' again.' }] }, text: Json = { type: 'doc', content: [p('Yes.'), bold, p('Yes.')] }, at = (block: string, a: number, nth = 0) => ({ block, nth, at: a });
+  const told = (j: Json | null) => { const out: string[] = [], visit = (n: Json) => { if (n.text && (n.marks as { type: string }[] | undefined)?.some((m) => m.type === 'remark')) out.push(n.text); n.content?.forEach(visit); }; visit(j!); return out; };
+  const one = anchor(text, 'w', at('She looks at the lever again.', 4), at('She looks at the lever again.', 16)); assert.deepEqual(told(one), ['looks ', 'at the']); assert.equal(plainText(one!), plainText(text)); schema.nodeFromJSON(one).check();
+  assert.deepEqual(told(anchor(text, 'w', at('She looks at the lever again.', 23), at('Yes.', 3, 1))), ['again.', 'Yes']);
+  assert.equal(anchor(text, 'w', at('gone', 0), at('gone', 2)), null); assert.equal(anchor(text, 'w', at('Yes.', 0, 1), at('She looks at the lever again.', 5)), null);
+});
+test('the model hears what is around a passage, the glossary and the notes of the writers, and not what was cut', () => {
+  const d = new Y.Doc(), { story, scene } = createStory(d, 'The line', 1, me), section = [...readAll(d).sections.keys()][0], add = (title: string, ord: number, more: Partial<Scene> = {}) => insert(d, 'scenes', { ...newScene(story, section, ord, me), title, ...more });
+  patch(d, 'scenes', scene, { title: 'Morning' }); const radio = add('Radio', 2), cut = add('Old idea', 3, { cut: 'cut' }); add('Summit', 4, { hook: 'She arrives' });
+  for (const [id, t] of [[scene, 'Noor oils the wheel.'], [radio, 'A voice calls.'], [cut, 'Forget this.']]) writeBody(schema, bodyOf(d, 'scenes', id)!, doc(t));
+  insert(d, 'sheets', { story, kind: 'term', title: 'Pylon', hook: 'A steel tower', aka: ['pylons'], ord: 1, tint: 0 }); const noor = insert(d, 'sheets', { story, kind: 'character', title: 'Noor', hook: 'Mechanic', aka: ['Number one'], ord: 1, tint: 0 }); patch(d, 'scenes', radio, { [linkTo(noor)]: 'in' } as Partial<Scene>);
+  insert(d, 'comments', { why: true, story, on: radio, by: 'Ana', color: '', at: 1, text: 'It is her mother.', quote: 'A voice' }); insert(d, 'comments', { story, on: radio, by: 'Bo', color: '', at: 2, text: 'Too long?' });
+  const all = readAll(d), said = contextFor(all, radio, (id) => { const f = bodyOf(d, 'scenes', id); return f ? plainText(readBody(f)) : ''; });
+  for (const x of ['Pylon (also called pylons): A steel tower', 'Noor (also called Number one): Mechanic', 'It is her mother.', 'A voice calls.', 'Noor oils the wheel.', 'Who is there: Noor', '(THE PASSAGE IS IN THIS SCENE) Radio', 'Summit: She arrives']) assert.ok(said.includes(x), `${x} is missing in\n${said}`);
+  for (const x of ['Old idea', 'Forget this', 'Too long?']) assert.ok(!said.includes(x), x);
+  assert.equal(commentsOn(all, radio).length, 1); assert.equal(whysOn(all, radio).length, 1); assert.equal(search(all, 'mother', () => '', story)[0].kind, 'why');
+});
+test('a title of several words points at its character, one that others can have does not', () => {
+  const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), noor = insert(d, 'sheets', { story, kind: 'character', title: 'Noor', hook: '', titles: ['Captain', 'Keeper of the line'], quote: 'Come on, number four.', ord: 1, tint: 0 }), all = readAll(d);
+  assert.deepEqual(finder(all, story)('The Captain met the keeper of the line.').map((x) => [x.from, x.sheet]), [[20, noor]]); assert.equal(search(all, 'number four', () => '', story)[0].id, noor);
+});
+test('the subjects of a character: searched, told to the model, their pictures shared, and merged when written apart', () => {
+  const base = new Y.Doc(), { story, scene } = createStory(base, 'S', 1, me), noor = insert(base, 'sheets', { story, kind: 'character', title: 'Noor', hook: '', ord: 1, tint: 0 }), part = (d: Y.Doc, title: string, ord: number, text?: Json) => { const id = insert(d, 'parts', { story, on: noor, title, ord }); if (text) writeBody(schema, bodyOf(d, 'parts', id)!, text); return id; };
+  const file = `${'a'.repeat(32)}.png`, looks = part(base, 'Looks', 1, { type: 'doc', content: [p('A red scarf.'), { type: 'picture', attrs: { file, kind: 'image', text: '' } }] }), habits = part(base, 'Habits', 4); patch(base, 'scenes', scene, { [linkTo(noor)]: 'in' } as Partial<Scene>);
+  const text = (d: Y.Doc) => (id: string) => { const t = readAll(d).parts.has(id) ? 'parts' : 'sheets', f = bodyOf(d, t, id); return f ? plainText(readBody(f)) : ''; }, all = readAll(base);
+  assert.deepEqual(partsOf(all, noor).map((x) => x.id), [looks, habits]); assert.equal(search(all, 'red scarf', text(base), story)[0].id, noor); assert.ok(contextFor(all, scene, text(base)).includes('Looks: A red scarf.')); assert.ok(!contextFor(all, scene, text(base)).includes('Habits')); assert.ok(mediaIn(base).has(file));
+  assert.ok(isBlank(readBody(bodyOf(base, 'parts', habits)))); assert.ok(!isBlank({ type: 'doc', content: [{ type: 'picture', attrs: { file, kind: 'image', text: '' } }] }));
+  const copy = () => { const d = new Y.Doc(); Y.applyUpdate(d, Y.encodeStateAsUpdate(base)); return d; }, mine = copy(), theirs = copy();
+  patch(mine, 'parts', habits, { gone: 1 }); writeBody(schema, bodyOf(theirs, 'parts', habits)!, doc('Hums.')); part(mine, 'Voice', 2, doc('Low.')); part(theirs, 'Voice', 2, doc('Short.'));
+  assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 1, 'somebody removed what the other one filled in'); assert.deepEqual(partsOf(readAll(mine), noor).map((x) => text(mine)(x.id).trim()).sort(), ['A red scarf.', 'Hums.', 'Low.', 'Short.']);
 });

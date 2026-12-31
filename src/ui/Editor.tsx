@@ -1,24 +1,26 @@
 // The writing area of a page, and its tools.
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Extension, type Editor as Core } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 import { Placeholder } from '@tiptap/extensions';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
-import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
-import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, SpellCheck, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
+import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
 import type * as Y from 'yjs';
 import { newId, optionsOf, scenesOf } from '../core/model.ts';
 import { Picture, Speech, Variant, extensions } from '../core/schema.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { Field } from './Field.tsx';
+import { mistakesIn, proof, reading } from './Proof.tsx';
 import { names, remark as markNames, useNames } from './Names.tsx';
 import { whenLabel } from './Prose.tsx';
-import { aware, keepFile, me, pickFiles, toast, touched, undo, useData, useUi } from './store.ts';
+import { aware, keepFile, me, net, pickFiles, prefs, setPrefs, toast, touched, undo, useCell, useData, useUi } from './store.ts';
 
 function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNode, editor }: NodeViewProps) {
   return <NodeViewWrapper as="figure" className={cx('in-text', selected && 'selected')} data-drag-handle>
     <Pic file={a.file} kind={a.kind} text={a.text} style={a.w && a.h ? { aspectRatio: `${a.w} / ${a.h}` } : undefined} />
-    <input className="caption" value={a.text ?? ''} placeholder="Add a caption" aria-label="Caption" onChange={(e) => updateAttributes({ text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') editor.commands.focus(); e.stopPropagation(); }} />
+    <div contentEditable={false} onKeyDown={(e) => e.stopPropagation()}><Field className="caption" value={a.text ?? ''} placeholder="Add a caption" label="Caption" onChange={(text) => updateAttributes({ text })} onEnter={() => editor.commands.focus()} /></div>
     <IconButton icon={Trash2} label="Remove from the text" className="float" onClick={deleteNode} />
   </NodeViewWrapper>;
 }
@@ -42,8 +44,10 @@ const SIZES = ['13px', '15px', '18px', '22px', '28px', '36px', '48px'];
 /** Readable on light and on dark. */
 const INKS = ['#d9412c', '#b9791a', '#8a7a12', '#3f8a4d', '#1f8a8a', '#3b78b5', '#7a5cc4', '#c9527f', '#85808c'], MARKS = ['#f2d44c66', '#8fd39a66', '#8fc1f066', '#f3a3c466', '#f5b08a66', '#b9a4ee66'];
 
-function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
-  const [, tick] = useReducer((n: number) => n + 1, 0);
+type OnRemark = (id: string, quote: string) => void;
+function remarkIn(editor: Core, then: OnRemark) { const { from, to } = editor.state.selection, quote = editor.state.doc.textBetween(from, to, ' ').slice(0, 200), r = newId(); if (!quote.trim()) return; editor.chain().setMark('remark', { id: r }).run(); then(r, quote); }
+export function Tools({ editor, onRemark }: { editor: Core; /** Words selected for a comment: its id, and the words. */ onRemark: OnRemark }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0), left = useCell(reading), off = !!useCell(prefs).unchecked, checker = useCell(net).ai.check, found = mistakesIn(editor);
   useEffect(() => { editor.on('transaction', tick); return () => void editor.off('transaction', tick); }, [editor]);
   const c = () => editor.chain().focus(), is = (n: string, a?: object) => editor.isActive(n, a), look = editor.getAttributes('textStyle'), empty = editor.state.selection.empty;
   const kind = is('heading', { level: 1 }) ? 'Title' : is('heading', { level: 2 }) ? 'Heading' : is('heading', { level: 3 }) ? 'Small heading' : is('speech') ? 'Dialogue' : is('blockquote') ? 'Quote' : 'Text';
@@ -74,24 +78,30 @@ function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
     <i />
     <IconButton icon={ImagePlus} size={16} label="Picture or video in the text" onClick={() => void picture()} />
     <IconButton icon={Split} size={16} label="Passage that depends on a choice" on={is('variant')} onClick={() => (is('variant') ? c().lift('variant').run() : c().wrapIn('variant').run())} />
-    <IconButton icon={MessageSquarePlus} size={16} label="Comment the selected words" disabled={empty} onClick={onRemark} />
+    <IconButton icon={MessageSquarePlus} size={16} label="Comment the selected words" disabled={empty} onClick={() => remarkIn(editor, onRemark)} />
+    {checker && <button type="button" className={cx('icon proofing', !off && 'on', left > 0 && 'busy')} aria-pressed={!off} aria-label="Mark mistakes" title={off ? 'Mark mistakes' : `${left ? `Reading, ${left} to go. ` : ''}${found ? `${found} to look at` : left ? '' : 'Nothing to correct'}. Click to hide the marks.`} onClick={() => setPrefs({ unchecked: !off })}><SpellCheck size={16} strokeWidth={1.8} />{!off && found > 0 && <small>{found}</small>}</button>}
   </div>;
 }
 
 const caret = (user: Record<string, string>) => { const c = document.createElement('span'), l = document.createElement('span'); c.className = 'caret'; c.style.borderColor = l.style.background = user.color; l.textContent = user.name; c.append(l); return c; };
 
-export function Editor({ id, body, onRemark, onPick, focus, after, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; /** Words selected for a comment: its id, and the words. */ onRemark(id: string, quote: string): void; onPick(remark: string): void; focus: string; after?: ReactNode }) {
+/** The history belongs to the window: an editor that closes takes back only what it added to it. */
+const Shared = Collaboration.extend({ addProseMirrorPlugins() {
+  const all = this.parent!(), spec = all.find((p) => p.spec.key === yUndoPluginKey)!.spec, view = spec.view!, now = () => [...((undo as unknown as { _observers: Map<string, Set<never>> })._observers.get('stack-item-added') ?? [])];
+  spec.view = (v) => { const had = new Set(now()), r = view(v), own = now().filter((f) => !had.has(f)); return { ...r, destroy() { r.destroy?.(); for (const f of own) undo.off('stack-item-added', f); } }; };
+  return all;
+} });
+
+/** `id`: the page. `onUse`: its tools are somewhere else, for several texts; called when it is ready, and when somebody writes in it. */
+export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; onRemark: OnRemark; onPick(remark: string): void; onUse?(editor: Core, writing: boolean): void; focus: string }) {
   const pick = useRef(onPick), soon = useRef(0), find = useNames(id), named = useRef(find); pick.current = onPick; named.current = find;
-  // The history belongs to the window: take back the listeners that this editor adds to it.
-  const before = useMemo(() => new Set((undo as unknown as { _observers: Map<string, Set<unknown>> })._observers.get('stack-item-added')), []);
-  useEffect(() => () => { const l = (undo as unknown as { _observers: Map<string, Set<never>> })._observers.get('stack-item-added'); for (const f of [...(l ?? [])]) if (!before.has(f)) undo.off('stack-item-added', f); }, [before]);
   const editor = useEditor({
     extensions: [
       ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
-      Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
+      Shared.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
       CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
       Placeholder.configure({ placeholder: hint ?? 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
-      names(named),
+      names(named), proof(named),
       Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
     ],
     editorProps: {
@@ -107,7 +117,7 @@ export function Editor({ id, body, onRemark, onPick, focus, after, hint }: { id:
   }
   useEffect(() => { if (focus) document.querySelector(`[data-remark="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focus, editor]);
   useEffect(() => { if (editor && !editor.isDestroyed) markNames(editor.view); }, [editor, find]);
+  useEffect(() => { if (!editor || !onUse) return; const f = () => onUse(editor, true); onUse(editor, false); editor.on('focus', f); return () => void editor.off('focus', f); }, [editor]);
   if (!editor) return null;
-  const remark = () => { const { from, to } = editor.state.selection, quote = editor.state.doc.textBetween(from, to, ' ').slice(0, 200), r = newId(); if (!quote.trim()) return; editor.chain().setMark('remark', { id: r }).run(); onRemark(r, quote); };
-  return <div className="editor"><style>{focus ? `[data-remark="${CSS.escape(focus)}"] { background: var(--thread-soft); }` : ''}</style><Tools editor={editor} onRemark={remark} /><EditorContent editor={editor} />{after}</div>;
+  return <div className="editor"><style>{focus ? `[data-remark="${CSS.escape(focus)}"] { background: var(--thread-soft); }` : ''}</style>{!onUse && <Tools editor={editor} onRemark={onRemark} />}<EditorContent editor={editor} /></div>;
 }

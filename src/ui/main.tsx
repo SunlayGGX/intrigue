@@ -14,8 +14,9 @@ import '@fontsource/courier-prime/700.css';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { onWord } from './Words.tsx';
 import { start } from './store.ts';
 
 window.addEventListener('dragover', (e) => e.preventDefault()); // a file dropped beside a target must not replace the app
 window.addEventListener('drop', (e) => e.preventDefault());
-void start().then(() => createRoot(document.getElementById('root')!).render(<App />));
+void start(onWord).then(() => createRoot(document.getElementById('root')!).render(<App />));

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { open, step, end, fresh, exe } from './open.mjs';
+import { open, step, end, fresh, exe, val } from './open.mjs';
 
 const homeS = fresh(), homeC = fresh(), settings = { server: { port: 4801, adapter: '', every: 120 } }, text = (o, s) => o.page.waitForFunction((x) => document.body.innerText.includes(x), s), must = (ok, why) => { if (!ok) throw new Error(why); };
 const png = path.join(homeC, 'sketch.png'); fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAGCAIAAAB1kpiRAAAAFUlEQVR42mPk+c/AAAMwMeAFI1UaACxHAQU5yq3TAAAAAElFTkSuQmCC', 'base64'));
@@ -23,8 +23,8 @@ await step('letters appear on the other screen, with the name of the writer', as
   await s.page.waitForFunction(() => document.querySelector('.page .tiptap').innerText.includes('She counts again.')); await s.page.waitForSelector('.caret:has-text("Mika")'); await s.shot('t1 server sees Mika');
 });
 await step('undo takes back only my own words', async () => {
-  await s.page.fill(sceneTitle, 'The old brake'); await c.page.waitForFunction(() => document.querySelector('.page > .title').value === 'The old brake');
-  await c.page.click(words); await c.page.keyboard.press('Control+z'); await s.page.waitForFunction(() => !document.querySelector('.page .tiptap').innerText.includes('She counts again.')); must(await c.page.inputValue(sceneTitle) === 'The old brake', 'title was undone too');
+  await s.page.fill(sceneTitle, 'The old brake'); await c.page.waitForFunction(() => document.querySelector('.page > .title').textContent === 'The old brake');
+  await c.page.click(words); await c.page.keyboard.press('Control+z'); await s.page.waitForFunction(() => !document.querySelector('.page .tiptap').innerText.includes('She counts again.')); must(await val(c.page, sceneTitle) === 'The old brake', 'title was undone too');
   await c.page.keyboard.press('Control+y'); await s.page.waitForFunction(() => document.querySelector('.page .tiptap').innerText.includes('She counts again.'));
 });
 await step('a picture added on the client lands in the database of the server', async () => {
@@ -45,11 +45,11 @@ await step('client works alone, and keeps its work after a restart', async () =>
 await step('both sides are merged, and only the real clash is asked', async () => {
   s = await open({ role: 'server', home: homeS, data: dbS }); await text(s, 'The old brake'); await pick(s, 'Morning shift'); await s.page.fill(sceneTitle, 'Dawn shift'); await s.page.click(words); await s.page.keyboard.press('Control+Home'); await s.page.keyboard.type('Rain. '); await pick(s, 'Pylon nine'); await s.page.fill(sceneTitle, 'Pylon ten');
   c = await open({ role: 'client', home: homeC, data: c.data }); await c.page.waitForSelector('.net.online', { timeout: 20e3 }); await text(c, 'Pylon ten'); await text(s, 'Dawn shift');
-  await pick(s, 'Through the cloud'); await until(async () => (await s.page.inputValue('.page > .hook')) === 'White, and nothing else.', 'hook was not merged');
-  await pick(s, 'Dawn shift'); const t = await s.page.innerText(words); must(t.includes('Rain.') && t.includes('The kettle sings.'), `text not merged: ${t}`); must(await s.page.inputValue(sceneTitle) === 'Dawn shift', 'server title should show');
+  await pick(s, 'Through the cloud'); await until(async () => (await val(s.page, '.page > .hook')) === 'White, and nothing else.', 'hook was not merged');
+  await pick(s, 'Dawn shift'); const t = await s.page.innerText(words); must(t.includes('Rain.') && t.includes('The kettle sings.'), `text not merged: ${t}`); must(await val(s.page, sceneTitle) === 'Dawn shift', 'server title should show');
 });
-await step('the clash is settled on the client, everywhere', async () => { await c.page.click('.btn.warn'); await text(c, 'Early shift'); await c.shot('t2 clash'); await c.page.click('.version:has-text("while offline") >> text=Use this one'); await text(c, 'All settled'); await c.page.keyboard.press('Escape'); await until(async () => (await s.page.inputValue(sceneTitle)) === 'Early shift', 'choice did not reach the server'); must(!(await s.page.$('.btn.warn')), 'still asked on the server'); });
-await step('a comment travels, and is new to the other', async () => { await pick(c, 'One way'); await c.page.click('.tabs >> text=Comments'); await c.page.fill('.composer textarea', 'Can we see the rust fall?'); await c.page.click('.composer >> text=Comment'); await pick(s, 'One way'); await s.page.click('.tabs >> text=Comments'); await text(s, 'Can we see the rust fall?'); });
+await step('the clash is settled on the client, everywhere', async () => { await c.page.click('.btn.warn'); await text(c, 'Early shift'); await c.shot('t2 clash'); await c.page.click('.version:has-text("while offline") >> text=Use this one'); await text(c, 'All settled'); await c.page.keyboard.press('Escape'); await until(async () => (await val(s.page, sceneTitle)) === 'Early shift', 'choice did not reach the server'); must(!(await s.page.$('.btn.warn')), 'still asked on the server'); });
+await step('a comment travels, and is new to the other', async () => { await pick(c, 'One way'); await c.page.click('.tabs >> text=Comments'); await c.page.fill('.composer .field', 'Can we see the rust fall?'); await c.page.click('.composer >> text=Comment'); await pick(s, 'One way'); await s.page.click('.tabs >> text=Comments'); await text(s, 'Can we see the rust fall?'); });
 await step('a new invitation locks the old one out', async () => { await s.page.click('.net'); await s.page.click('.status >> text=Settings'); await s.page.click('[aria-label="Replace the invitation"], button:has-text("Replace the invitation")'); await s.page.click('text=Replace it'); await c.page.waitForSelector('.net.offline.problem, .net.connecting.problem', { timeout: 20e3 }); });
 await step('no error in either window', async () => { const e = [...s.errors, ...c.errors]; if (e.length) throw new Error(e.join('\n')); });
 await step('the installer can ask a running copy to save and quit', async () => {

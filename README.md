@@ -13,8 +13,11 @@ Plan the story of a game as a map of chapters, scenes, choices and pictures, tog
 | **Map** | A story has chapters, a chapter has sections, a section has scenes. Sections are sheets, scenes are cards, the red line is the way of the player. Drag a card to move the scene. Pull a line out of an answer to say where it leads. |
 | **Scenes** | Mandatory or optional, can be cut or not, gaps to fill later, endings, tentpoles, tension, tags. |
 | **Who, where, why, learns** | Short answers on top of a scene, so that the text does not have to give them. Characters stay from one page to the next until you say that they leave, and follow the answers of the player: somebody who only joins after one answer is marked so in the scenes after it. Locations are set page by page. *Learns* lists what the player picks up in the scene, and whether a tutorial teaches it. |
-| **Characters, locations, side notes** | Always under the outline. Open one in place, several at once, or as a page with text, moodboard and comments. A location has a type (town, dungeon, safe area, anything) and a list of facilities that must be found there. A character can have pseudonyms. *Show on the map* lights up the scenes of a character or a location. |
-| **Names in the text** | Names and pseudonyms of characters, and names of locations, are found while you write. A faint line marks them, a click shows who or what it is, and the spell checker leaves them alone. |
+| **Characters, locations, side notes** | Always under the outline. Open one in place, several at once, or as a page with text, moodboard and comments. A location has a type (town, dungeon, safe area, anything) and a list of facilities that must be found there. A character has titles, pseudonyms, something that only they would say, and subjects such as looks, voice or habits: add the ones you need, the others do not show. *Show on the map* lights up the scenes of a character or a location. |
+| **Names in the text** | Names and pseudonyms of characters, and names of locations, are found wherever you write: texts, one-line fields, notes and comments. A faint line marks them, a click shows who or what it is, and the spell checker leaves them alone. |
+| **Glossary** | Right-click a word, *Add definition*: its meaning in this story, its other forms, and text or pictures if you want. It is then found in every text, and comes before the dictionary. |
+| **Explanatory side notes** | Right-click words or a sentence to say why something happens, without putting it in the story. Readers see a small sign, and open it only if they want to (<kbd>E</kbd> opens all of them). |
+| **Definitions and questions** | Right-click a word for its *Definition*. Right-click a word or a sentence for *What does it mean?*: a chat explains it from the scenario. See [Writing assistant](#writing-assistant). |
 | **Before the story** | One page for what happened before the first scene. It opens the story in the reader, and its characters are there when the story starts. |
 | **Choices** | An answer can open scenes, or only change a passage inside a later scene. |
 | **Outline** | The whole tree on the left. Close the chapters and sections you do not need now, drag to reorder, right-click to open, add, split or delete. |
@@ -44,13 +47,30 @@ Without questions: `Intrigue-setup.exe /VERYSILENT /ALLUSERS /ROLE=server /DATA=
 
 Uninstall from Windows Settings, Apps. The database of a server is never deleted. The copy of a client is deleted only if you say yes.
 
+## Writing assistant
+
+A language model on the server can check spelling, grammar and vocabulary in English and French, and explain passages of the scenario. It is free, optional, and runs only on your server: clients have nothing to install. Pick it in **Settings, Writing assistant** on the server:
+
+| Model | Download | Quick with a graphics card of | English mistakes | French mistakes | Wrong alarms |
+|---|---|---|---|---|---|
+| Gemma 4 26B | 14.4 GB | 16 GB | 20 of 21 | 20 of 20 | 0 |
+| **Gemma 4 12B** (recommended) | 7.0 GB | 10 GB | 20 of 21 | 20 of 21 | 1 |
+| Gemma 4 E2B | 3.3 GB | 4 GB | 17 of 21 | 17 of 21 | 1 |
+
+Our own small test: 36 sentences with mistakes, as a writer makes them, and 16 correct texts. Found and corrected. The 26B model gave no readable answer to one French sentence, which is not counted. With less graphics memory the models also work, more slowly. Without a graphics card, the small one took 7 to 25 seconds for a paragraph, on four processor threads.
+
+- Mistakes are underlined for you alone, wherever you write: texts, one-line fields, notes and comments. Click one to correct it, or to leave it as it is.
+- An explanation always says that it is an interpretation, that it can be wrong, and to check with the person who wrote the story. The model reads the glossary, the characters, the scenes and the explanatory side notes for it. Up to five chats stay open. A closed chat is gone.
+
+**What leaves your network:** the download of the engine ([llama.cpp](https://github.com/ggml-org/llama.cpp)) and of the model, once, and the one word that you look up in [Wiktionary](https://www.wiktionary.org) with *Definition* (you can turn that off). Names of your characters and locations are never looked up. The text of your story, your questions and the answers stay between your computers and your server.
+
 ## How the team shares work
 
 - Everybody has the whole story and all pictures. Changes are sent at once when online, and kept on the computer when not.
 - The server writes its database every 5 minutes (Settings) when somebody asks with *Save now*, and when it closes, not at every change. If it is switched off abruptly, connected clients still have those minutes and give them back.
 - After work apart, every field is merged on its own, and texts are merged paragraph by paragraph, then word by word. If two people changed the same thing, the version of the team stays visible, and **to settle** at the top shows both.
 - The connection is encrypted. The invitation holds the address, the fingerprint of the server and the key of the team: whoever has it can read and change everything. *Replace the invitation* locks out everybody who has the old one.
-- Update every computer of the team to the same version: an old one does not show what a new one can do, such as characters and locations.
+- Update every computer of the team to the same version: an old one does not show what a new one can do, such as the glossary or the subjects of a character.
 - Clients must be able to reach the server: same network, VPN, or an open port (4790 unless you change it).
 
 The database is a folder:
@@ -59,6 +79,7 @@ The database is a folder:
 stories/stories.bin     the stories (Yjs document)
 media/images, videos    every picture and video, named by its content
 server/identity.json    certificate and key of the server: keep it private
+assistant               the engine and the models, if you downloaded one: no need to back it up
 ```
 
 To back it up, copy the folder.
@@ -68,6 +89,7 @@ To back it up, copy the folder.
 - One key for the whole team: no accounts and no read-only access.
 - No history of old versions of a text. Deleted pages can be restored.
 - Pictures that are no longer used stay in the database.
+- The model makes mistakes: it misses some, and sometimes marks a correct sentence. It does not read names, titles of characters and tags.
 - The interface is in English. The installer also speaks French.
 
 ## Build it
@@ -76,9 +98,11 @@ Node 24 and, for the installer, [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
 ```
 npm install
-npm test                 # merging, story flow, server and clients over real sockets
+npm test                 # merging, story flow, server, clients and assistant over real sockets
 npm run package:win      # release/Intrigue-setup.exe     (-- --dir: only the app)
-node tests/app/together.mjs   # also write.mjs, look.mjs: drive the packaged app (INTRIGUE_EXE)
+node tests/app/together.mjs   # also write.mjs, words.mjs, look.mjs: drive the packaged app (INTRIGUE_EXE)
 ```
 
 `src/core` holds the story model and the merge, `src/main` the server, the client link and the window, `src/ui` the interface. MIT License.
+
+The installer carries three files of the Microsoft Visual C++ runtime for the engine. Downloaded only if you ask for it: llama.cpp (MIT License) and Gemma 4 by Google (Apache License 2.0). Definitions come from Wiktionary (CC BY-SA).

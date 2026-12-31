@@ -2,7 +2,7 @@
 //   1. type-check and vite build   2. Electron packager: release/Intrigue-win32-x64   3. Inno Setup 6 (https://jrsoftware.org/isdl.php)
 // Usage: npm run package:win [-- --dir]     --dir stops before the installer
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { packager } from '@electron/packager';
 import { makeArt } from './art.mjs';
 
@@ -36,6 +36,9 @@ const [dir] = await packager({
   win32metadata: { CompanyName: 'SunlayGGX', ProductName: 'Intrigue', FileDescription: 'Intrigue', OriginalFilename: 'Intrigue.exe' },
 });
 for (const f of readdirSync(`${dir}/locales`)) if (!/^(en-US|fr)\.pak$/.test(f)) rmSync(`${dir}/locales/${f}`); // the languages of Chromium's own dialogs
+// llama.cpp, which the server downloads for its writing assistant, needs the Visual C++ runtime; a new Windows does not have it.
+const vs = 'C:/Program Files/Microsoft Visual Studio', crt = globSync(`${vs}/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT`).sort().at(-1); if (!crt) throw new Error(`The Visual C++ runtime was not found in ${vs}`);
+mkdirSync(`${dir}/resources/runtime`); for (const f of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) copyFileSync(`${crt}/${f}`, `${dir}/resources/runtime/${f}`);
 console.log(`${dir} ready`);
 if (!process.argv.includes('--dir')) {
   if (!iscc) throw new Error('Inno Setup 6 is needed: https://jrsoftware.org/isdl.php');

@@ -9,7 +9,7 @@ import { isThere } from '../core/cast.ts';
 import { itemsOf, chapterNumber, chaptersOf, commentsOn, contextOf, coverOf, optionsOf, scenesIn, sectionsIn, type Chapter, type Data, type Scene, type Section } from '../core/model.ts';
 import { many, minutesLabel } from '../core/text.ts';
 import { IconButton, Pic, cx } from './bits.tsx';
-import { OnCard } from './Cast.tsx';
+import { OnCard, onStage } from './Cast.tsx';
 import { titleOf } from './Outline.tsx';
 import { holds, menuFor } from './PageMenu.tsx';
 import { whenLabel } from './Prose.tsx';
@@ -28,7 +28,7 @@ type MarkNode = Node<Record<string, never>, 'mark'>;
 const Card = memo(function Card({ data: { scene: s, tint, h }, selected }: NodeProps<SceneNode>) {
   const d = useData(), p = useCell(prefs), here = useCell(people).filter((x) => x.page === s.id), cover = coverOf(d, s), picture = cover?.file ? { file: cover.file, kind: cover.kind } : digest(s.id).pictures[0], options = optionsOf(d, s.id), pole = s.pole ? d.poles.get(s.pole) : undefined, learns = itemsOf(d, s.id).filter((x) => x.label), talk = commentsOn(d, s.id).filter((c) => !c.done && !c.re).length, news = newsOf(p, s), star = d.sheets.get(useUi().page);
   useTexts();
-  return <div className={cx('card', s.kind, s.need, s.cut, selected && 'selected', !picture && 'bare', star && star.kind !== 'note' && !isThere(d, star.id, s.id) && 'away')} data-tint={tint} style={{ width: W, height: h }}>
+  return <div className={cx('card', s.kind, s.need, s.cut, selected && 'selected', !picture && 'bare', star && onStage(star) && !isThere(d, star.id, s.id) && 'away')} data-tint={tint} style={{ width: W, height: h }}>
     <Handle type="target" position={Position.Left} style={{ top: THREAD }} isConnectableStart={false} />
     <Handle type="source" position={Position.Right} style={{ top: THREAD }} isConnectable={false} />
     {s.kind !== 'gap' && <div className="cover">{picture ? <Pic thumb file={picture.file} kind={picture.kind} /> : <p>{s.hook || 'No picture yet'}</p>}<OnCard id={s.id} /></div>}
@@ -118,7 +118,7 @@ function Flow() {
     return { section: row.section, index, x: PAD + (col + 1) * (W + GAP) - GAP / 2 - 2, y: row.top + HEAD - 8 };
   };
   // Opens as wide as a section, on the scene that is picked, or on the first section.
-  const box = () => ({ w: wrap.current!.clientWidth, h: wrap.current!.clientHeight }), sheet = d.sheets.get(u.page), spots = () => built.nodes.filter((n) => (sheet && sheet.kind !== 'note' ? n.type === 'scene' && isThere(d, sheet.id, n.id) : n.id === u.page && n.type !== 'add')), started = useRef(false);
+  const box = () => ({ w: wrap.current!.clientWidth, h: wrap.current!.clientHeight }), sheet = d.sheets.get(u.page), spots = () => built.nodes.filter((n) => (sheet && onStage(sheet) ? n.type === 'scene' && isThere(d, sheet.id, n.id) : n.id === u.page && n.type !== 'add')), started = useRef(false);
   const begin = () => {
     const { w, h } = box(), n = spots()[0], zoom = Math.max(0.6, Math.min(1, (w - 40) / built.width)), fits = built.width * zoom <= w;
     void flow.setViewport({ zoom, x: fits ? (w - built.width * zoom) / 2 : n?.type === 'scene' ? Math.min(20, w / 2 - (n.position.x + W / 2) * zoom) : 20, y: n ? Math.min(20, h * 0.35 - n.position.y * zoom) : 20 }); started.current = true;

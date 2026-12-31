@@ -2,7 +2,7 @@
 // Rows are never removed, only marked `gone`, so that a deletion can always be undone or argued about after a merge.
 import * as Y from 'yjs';
 
-export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'sheets', 'items', 'pins', 'comments', 'conflicts'] as const;
+export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'sheets', 'parts', 'items', 'pins', 'comments', 'conflicts'] as const;
 export type Table = (typeof TABLES)[number];
 
 interface Row { id: string; story: string; gone?: number }
@@ -35,8 +35,10 @@ export interface Scene extends Page {
   /** Options that lead here. Several of one choice: any of them. Several choices: one of each. */
   onlyIf: string[];
 }
-/** What is true for the whole story: somebody, some place, or a side note such as what the group is after. */
-export interface Sheet extends Page { kind: 'character' | 'location' | 'note'; tint: number; /** Of a location: town, dungeon, safe area… */ tags?: string[]; /** Of a character: pseudonyms, nicknames, false names. */ aka?: string[] }
+/** What is true for the whole story: somebody, some place, a word that the team gave a meaning to, or a side note such as what the group is after. */
+export interface Sheet extends Page { kind: 'character' | 'location' | 'term' | 'note'; tint: number; /** Of a location: town, dungeon, safe area… */ tags?: string[]; /** Of a character: pseudonyms, nicknames, false names. Of a word: its other forms. */ aka?: string[]; /** Of a character: “Keeper of the line”… */ titles?: string[]; /** Something that only this character would say. */ quote?: string }
+/** One subject of a character: looks, voice, habits… It has its own text, and the characters without it do not show it. */
+export interface Part extends Row { on: string; title: string; ord: number; at?: number; by?: string }
 /** A short line on a page: something to find in a location, such as a save point, or something that the player learns in a scene. */
 export interface ListItem extends Row { on: string; label: string; detail: string; ord: number; /** What the player learns comes with a tutorial. */ tutorial?: boolean }
 export interface Option extends Row { scene: string; label: string; effect: string; ord: number }
@@ -48,15 +50,18 @@ export interface Pin extends Row {
   /** Place on the free board, once somebody moved it. */
   x?: number; y?: number; size?: number;
 }
-export interface Comment extends Row { on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
+/** What people say about a page. With `why`: not a remark but an explanation by the writers, of what is behind these words. */
+export interface Comment extends Row { why?: boolean; on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
 export interface Conflict extends Row { table: Table; row: string; field: string; mine: unknown; theirs: unknown; by: string; at: number }
-export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; items: ListItem; pins: Pin; comments: Comment; conflicts: Conflict }
+export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; parts: Part; items: ListItem; pins: Pin; comments: Comment; conflicts: Conflict }
 export type Data = { [T in Table]: Map<string, Rows[T]> };
 
 export const JOBS: Record<Job, string> = { all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
 /** The tables of pages, from the largest to the smallest: a story has chapters, of sections, of scenes. Then its sheets. Their rows have a rich text `body`. */
 export const PAGES = ['stories', 'chapters', 'sections', 'scenes', 'sheets'] as const;
-export const hasBody = (t: Table) => (PAGES as readonly Table[]).includes(t);
+/** Every table whose rows have such a text. */
+export const TEXTS = [...PAGES, 'parts'] as const;
+export const hasBody = (t: Table) => (TEXTS as readonly Table[]).includes(t);
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
 export const table = (doc: Y.Doc, t: Table) => doc.getMap<Y.Map<unknown>>(t);
@@ -121,9 +126,14 @@ export const chapterNumber = (d: Data, c: Chapter) => c.before ? 'Before the sto
 export const optionsOf = (d: Data, scene: string) => list(d.options, (o) => o.scene === scene).sort(byOrd);
 export const polesOf = (d: Data, story: string) => list(d.poles, (p) => p.story === story).sort((a, b) => a.at - b.at);
 export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort(byOrd);
+export const partsOf = (d: Data, on: string) => list(d.parts, (p) => p.on === on).sort(byOrd);
+/** All the words of a page, with those of its parts. `text` gives the words of one text. */
+export const wordsOf = (d: Data, id: string, text: (id: string) => string) => [text(id), ...partsOf(d, id).map((p) => text(p.id).trim() && `${p.title}: ${text(p.id)}`)].map((s) => s.trim()).filter(Boolean).join('\n');
 export const itemsOf = (d: Data, on: string) => list(d.items, (f) => f.on === on).sort(byOrd);
 export const pinsOf = (d: Data, on: string) => list(d.pins, (p) => p.on === on).sort(byOrd);
-export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on).sort((a, b) => a.at - b.at);
+export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on && !c.why).sort((a, b) => a.at - b.at);
+/** The explanatory side notes on the words of a page. */
+export const whysOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on && !!c.why).sort((a, b) => a.at - b.at);
 export const conflictsOf = (d: Data, story: string) => list(d.conflicts, (c) => c.story === story);
 
 /** The picture that stands for a page: the chosen one, else the first of its board. */

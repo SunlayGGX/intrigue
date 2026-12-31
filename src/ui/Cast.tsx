@@ -1,23 +1,26 @@
 // The short answers on top of a page: who is there, where, and why. So that its text does not have to give them.
 import { useId, useState, type ReactNode } from 'react';
-import { Check, FileText, GraduationCap, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { BookA, Check, FileText, GraduationCap, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
 import { coverOf, itemsOf, insert, linkTo, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { bare, called } from '../core/names.ts';
 import { many } from '../core/text.ts';
-import { Field, IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { Field } from './Field.tsx';
 import { chapterName, titleOf } from './Outline.tsx';
-import { whenLabel } from './Prose.tsx';
+import { Told, whenLabel } from './Prose.tsx';
 import { act, digest, doc, edit, go, kindOfPage, link, linkName, remove, rowOf, stamp, typing, useData, useTexts, useUi } from './store.ts';
 
+/** Somebody or some place of the scenes, unlike a word or a note. */
+export const onStage = (s: Sheet) => s.kind === 'character' || s.kind === 'location';
 export const nameOf = (s: Sheet) => s.title || `Unnamed ${s.kind}`;
 /** What the line under the title is for. */
-export const ASK: Record<ReturnType<typeof kindOfPage>, string> = { story: 'The whole story in one line', context: 'What happened before, in one line', chapter: 'What happens, in one line', section: 'What happens, in one line', scene: 'What happens, in one line', character: 'Who is it, in one line', location: 'What is this place, in one line', note: 'What everybody should keep in mind' };
+export const ASK: Record<ReturnType<typeof kindOfPage>, string> = { story: 'The whole story in one line', context: 'What happened before, in one line', chapter: 'What happens, in one line', section: 'What happens, in one line', scene: 'What happens, in one line', character: 'Who is it, in one line', location: 'What is this place, in one line', term: 'What it means', note: 'What everybody should keep in mind' };
 
 /** The face of a character, or the look of a place: its picture, else a letter or a sign on its color. */
 export function Badge({ of: s, size = 22 }: { of: Sheet; size?: number }) {
   const c = coverOf(useData(), s);
-  return <i className="badge" data-tint={s.tint} style={{ width: size, height: size, fontSize: size * 0.5 }}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : s.kind === 'location' ? <MapPin size={size * 0.62} /> : s.kind === 'note' ? <StickyNote size={size * 0.62} /> : (s.title.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase()}</i>;
+  return <i className="badge" data-tint={s.tint} style={{ width: size, height: size, fontSize: size * 0.5 }}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : s.kind === 'location' ? <MapPin size={size * 0.62} /> : s.kind === 'term' ? <BookA size={size * 0.62} /> : s.kind === 'note' ? <StickyNote size={size * 0.62} /> : (s.title.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase()}</i>;
 }
 /** What changes with this page, in a word or two. */
 const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ? (x.before ? 'leaves' : `only ${kind === 'context' ? 'before the story' : `this ${kind}`}`) : x.move === 'in' && !x.before ? 'joins' : '');
@@ -25,7 +28,7 @@ const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ?
 /** A sheet at a glance, on top of its menu. */
 export function Glance({ s }: { s: Sheet }) {
   const has = itemsOf(useData(), s.id).map((f) => f.label).filter(Boolean), text = digest(s.id).text.trim(); useTexts();
-  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>Also called {s.aka.join(', ')}</small>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
+  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
 }
 export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
 
@@ -41,7 +44,7 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><d
 /** `read`: only shows, without what is empty; a click opens the sheet beside the story. */
 export function Facts({ id, read }: { id: string; read?(sheet: string): void }) {
   const d = useData(), kind = kindOfPage(d, id), p = rowOf(d, id)!; useTexts();
-  if (kind === 'location' || kind === 'character') return <SheetFacts s={p as Sheet} read={!!read} />;
+  if (kind === 'location' || kind === 'character' || kind === 'term') return <SheetFacts s={p as Sheet} read={!!read} />;
   if (!['scene', 'section', 'chapter', 'context'].includes(kind)) return null;
   // While reading, a chapter or a section only names who comes or leaves with it: its scenes show the others.
   const scene = kind === 'scene', cast = castAt(d, id).filter((x) => !read || (x.here && (scene || !!x.move))), places = placesOf(d, id), more = read || scene ? [] : later(d, id), why = (p as Scene).why ?? '', learns = (scene ? [p as Scene] : read ? [] : scenesOf(d, id).filter((x) => x.cut !== 'cut')).flatMap((of) => itemsOf(d, of.id).filter((x) => x.label).map((x) => ({ ...x, of }))), said = (x: There) => [turn(x, kind), x.when && (x.when.length ? whenLabel(d, x.when) : 'on some paths')].filter(Boolean).join(', ');
@@ -60,22 +63,27 @@ export function Facts({ id, read }: { id: string; read?(sheet: string): void }) 
     {(!read || places.length > 0) && <Fact name="Where">
       {places.map((s) => { const face = <><Badge of={s} />{nameOf(s)}{!!s.tags?.length && <em>{s.tags.join(', ')}</em>}</>; return read ? <button key={s.id} type="button" className="who" onClick={() => read(s.id)}>{face}</button> : <Menu key={s.id} className="who" label={nameOf(s)} button={face}><Glance s={s} /><Item icon={X} onClick={() => link(id, s.id, 'out')}>Not here</Item><OpenIt s={s} /></Menu>; })}
       {!read && <Pick id={id} kind="location" here={new Set(places.map((s) => s.id))} ask="Where is it?" />}{next('location', 'In its scenes')}</Fact>}
-    {scene && (!read || why) && <Fact name="Why">{read ? why : <Field value={why} label="Why does this scene matter?" onChange={(v) => edit(id, { why: v }, true)} />}</Fact>}
+    {scene && (!read || why) && <Fact name="Why">{read ? <Told text={why} /> : <Field value={why} label="Why does this scene matter?" onChange={(v) => edit(id, { why: v }, true)} />}</Fact>}
     {scene && (!read || learns.length > 0) && <Fact name="Learns"><Lines of={p as Scene} read={!!read} what="Something else" ask="What does the player learn?" hint="A move, a rule, a secret…" /></Fact>}
     {!scene && learns.length > 0 && <Fact name="Learns"><span className="then">In its scenes{learns.map((x) => <button key={x.id} type="button" className="tag" title={`In “${titleOf(x.of)}”${x.tutorial ? ', with a tutorial' : ''}`} onClick={() => go({ page: x.of.id })}>{x.tutorial && <GraduationCap size={14} />}{x.label}</button>)}</span></Fact>}
   </dl>;
 }
 
-export function Tags({ id, tags, known, hint, read, as = 'tags' }: { id: string; tags: string[]; as?: 'tags' | 'aka'; /** Offered while typing. */ known: string[]; hint: string; read?: boolean }) {
-  const [text, setText] = useState(''), list = useId(), set = (l: string[]) => edit(id, as === 'aka' ? { aka: l } : { tags: l }), add = () => { const l = text.split(',').map((t) => t.trim()).filter((t) => t && !tags.includes(t)); if (l.length) set([...tags, ...l]); setText(''); };
+export function Tags({ id, tags, known, hint, read, as = 'tags' }: { id: string; tags: string[]; as?: 'tags' | 'aka' | 'titles'; /** Offered while typing. */ known: string[]; hint: string; read?: boolean }) {
+  const [text, setText] = useState(''), list = useId(), set = (l: string[]) => edit(id, { [as]: l } as { tags: string[] }), add = () => { const l = text.split(',').map((t) => t.trim()).filter((t) => t && !tags.includes(t)); if (l.length) set([...tags, ...l]); setText(''); };
   if (read) return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>;
-  return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={as === 'aka' ? 'Add another name' : 'Add a tag'} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist></div>;
+  return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={{ aka: 'Add another name', titles: 'Add a title', tags: 'Add a tag' }[as]} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist></div>;
 }
 const TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
-/** The other names of a character. Of a location: what kind of place it is, and what has to be found there. */
+/** What a character would say, their titles and other names. The forms of a word. Of a location: what kind of place it is, and what has to be found there. */
 export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
   const d = useData();
-  if (s.kind === 'character') return read && !s.aka?.length ? null : <dl className="facts"><Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact></dl>;
+  if (s.kind === 'character') return <>
+    {read ? s.quote && <p className="quote"><Told text={s.quote} /></p> : <Field className="quote" self={s.id} lines value={s.quote ?? ''} label="Something only this character would say" onChange={(v) => edit(s.id, { quote: v }, true)} />}
+    {(!read || !!s.titles?.length || !!s.aka?.length) && <dl className="facts">
+      {(!read || !!s.titles?.length) && <Fact name="Titles"><Tags id={s.id} as="titles" read={read} tags={s.titles ?? []} known={[]} hint="Captain, keeper of the line…" /></Fact>}
+      {(!read || !!s.aka?.length) && <Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact>}</dl>}</>;
+  if (s.kind === 'term') return read && !s.aka?.length ? null : <dl className="facts"><Fact name="Other forms"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Plural, short form…" /></Fact></dl>;
   return <dl className="facts">
     {(!read || !!s.tags?.length) && <Fact name="Type"><Tags id={s.id} read={read} tags={s.tags ?? []} known={[...TYPES, ...sheetsOf(d, s.story, 'location').flatMap((x) => x.tags ?? [])]} hint="Town, dungeon, safe area…" /></Fact>}
     {(!read || itemsOf(d, s.id).some((x) => x.label)) && <Fact name="Facilities"><Lines of={s} read={read} what="Facility" ask="What has to be found there?" hint="Shop, save point, way out…" /></Fact>}
@@ -85,7 +93,7 @@ export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
 function Lines({ of: p, read, what, ask, hint }: { of: Sheet | Scene; read?: boolean; what: string; ask: string; hint: string }) {
   const d = useData(), list = itemsOf(d, p.id), scene = d.scenes.has(p.id), [last, setLast] = useState('');
   const add = () => setLast(act(() => insert(doc, 'items', { story: p.story, on: p.id, label: '', detail: '', ord: (list.at(-1)?.ord ?? 0) + 1 }))), say = (x: ListItem, c: Partial<ListItem>, typed = true) => (typed ? typing : act)(() => { patch(doc, 'items', x.id, c); patch(doc, scene ? 'scenes' : 'sheets', p.id, stamp()); });
-  if (read) return <ul className="has">{list.filter((x) => x.label).map((x) => <li key={x.id}><b>{x.label}</b>{x.detail && <span>{x.detail}</span>}{x.tutorial && <span className="taught"><GraduationCap size={15} />Tutorial</span>}</li>)}</ul>;
+  if (read) return <ul className="has">{list.filter((x) => x.label).map((x) => <li key={x.id}><b>{x.label}</b>{x.detail && <span><Told text={x.detail} /></span>}{x.tutorial && <span className="taught"><GraduationCap size={15} />Tutorial</span>}</li>)}</ul>;
   return <div className={cx('has', scene && 'learn')}>{list.map((x) => <div key={x.id}><Field autoFocus={x.id === last} value={x.label} label={what} placeholder={hint} onChange={(v) => say(x, { label: v })} onEnter={() => x.label && add()} />
     {scene ? <label className="check effect" title="Does a tutorial teach it?"><input type="checkbox" checked={!!x.tutorial} onChange={(e) => say(x, { tutorial: e.target.checked }, false)} />Tutorial</label> : <Field value={x.detail} label="Detail" className="effect" onChange={(v) => say(x, { detail: v })} onEnter={() => x.label && add()} />}
     <IconButton icon={Trash2} size={14} label={`Remove ${x.label || 'this line'}`} onClick={() => remove('items', x.id)} /></div>)}<button type="button" className="btn quiet" onClick={add}><Plus size={16} />{list.length ? what : ask}</button></div>;

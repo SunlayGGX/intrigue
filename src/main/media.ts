@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import * as Y from 'yjs';
-import { PAGES, bodyOf, table } from '../core/model.ts';
+import { TEXTS, bodyOf, table } from '../core/model.ts';
 
 const TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
@@ -41,6 +41,6 @@ export class Media {
 export function mediaIn(doc: Y.Doc): Set<string> {
   const out = new Set<string>();
   for (const p of table(doc, 'pins').values()) { const f = p.get('file'); if (!p.get('gone') && isMedia(f)) out.add(f); }
-  for (const t of PAGES) for (const id of table(doc, t).keys()) for (const f of bodyOf(doc, t, id)?.toString().match(ANY) ?? []) out.add(f);
+  for (const t of TEXTS) for (const id of table(doc, t).keys()) for (const f of bodyOf(doc, t, id)?.toString().match(ANY) ?? []) out.add(f);
   return out;
 }

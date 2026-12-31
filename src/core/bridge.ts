@@ -1,4 +1,6 @@
 // What the window may ask of the desktop process (src/main/preload.ts).
+import type { Asks, Duty } from './assistant.ts';
+
 export interface Prefs {
   name: string; color: string; theme: 'system' | 'light' | 'dark';
   /** When this person last read each page. */
@@ -11,11 +13,23 @@ export interface Prefs {
   open?: string[]; shelves?: number;
   /** Notes to show while reading. */
   job?: 'all' | 'art' | 'level' | 'sound'; short?: boolean;
+  /** No marks from the checker of the server, and the corrections that this person does not want. */
+  unchecked?: boolean; ignored?: string[];
+  /** Explanatory side notes are open while reading. */
+  whys?: boolean;
+  /** Never look a word up online. */
+  noLookup?: boolean;
 }
+/** The models of the server, for its settings. */
+export interface Assistant { use: Record<Duty, string>; here: string[]; coming: { id: string; share: number } | null; problem: string; /** Memory of this computer, in GB. */ memory: number }
+/** Where somebody right-clicked: what the menu offers there. */
+export interface Point { /** The word, or the selected words. */ text: string; /** Short enough for a dictionary. */ word: boolean; /** A correction of the checker. */ fix?: string; /** In the text of a page, where the writers can explain it. */ inText?: boolean }
+export type WordAction = 'define' | 'explain' | 'add' | 'why' | 'fix';
 export interface Net {
   role: 'server' | 'client'; state: 'none' | 'connecting' | 'online' | 'offline'; problem: string; files: number;
   /** The database on this computer: when it was last written, and whether something changed since. */ savedAt: number; unsaved: boolean;
-  server?: { port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; people: number; atLogin: boolean };
+  /** The names of the models that the server has at work. */ ai: Record<Duty, string>;
+  server?: { assistant: Assistant; port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; people: number; atLogin: boolean };
   link?: { host: string; port: number; joined: boolean; /** When the server last had everything from here, and when it last wrote its database. */ syncedAt: number; savedAt: number };
 }
 export interface Start { doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; net: Net }
@@ -27,6 +41,14 @@ export interface Bridge {
   server(p: { port?: number; adapter?: string; every?: number; atLogin?: boolean }): Promise<void>;
   /** Writes the database here, and on the server if it is connected. Answers where. */
   saveNow(): Promise<'server' | 'here'>;
+  /** Asks the model of the server. The answer comes in pieces, then whole. */
+  ask<K extends keyof Asks>(id: string, kind: K, ask: Asks[K], on?: (part: string) => void): Promise<string>;
+  hush(id: string): void;
+  assistant(p: { use?: Partial<Record<Duty, string>>; get?: string; cancel?: boolean; remove?: string }): Promise<void>;
+  /** Looks one word up in Wiktionary: the page as it comes, or null if there is none. */
+  lookUp(word: string, french: boolean): Promise<string | null>;
+  /** Before the menu of the right button opens. */
+  point(p: Point | null): void;
   newKey(): Promise<void>; openFolder(): Promise<void>;
   /** An invitation, or a new address for the server already joined. `fresh` starts from an empty copy. */
   join(p: { invite?: string; host?: string; port?: number; fresh?: boolean }): Promise<{ other?: boolean }>;
@@ -34,7 +56,7 @@ export interface Bridge {
   checkUpdate(): Promise<{ version: string; notes: string } | null>;
   installUpdate(on: (share: number) => void): Promise<void>;
   frame(back: string, ink: string): void; fullscreen(on: boolean): void;
-  on(e: { update(u: Uint8Array): void; aware(u: Uint8Array): void; net(n: Net): void; file(f: string): void; conflicts(n: number): void }): void;
+  on(e: { update(u: Uint8Array): void; aware(u: Uint8Array): void; net(n: Net): void; file(f: string): void; conflicts(n: number): void; word(a: WordAction): void }): void;
 }
 /** The colors of people. A new install starts with one at random, so that teammates differ. */
 export const COLORS = ['#2f6f9f', '#b8456b', '#8a7410', '#3b7f48', '#b3631c', '#6a55b8', '#b33a3a', '#1f7a78'];

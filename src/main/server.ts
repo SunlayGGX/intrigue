@@ -8,7 +8,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { isMedia, typeOf, type Media } from './media.ts';
-import { ACK, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
+import type { Asks, Duty } from '../core/assistant.ts';
+import { ACK, AI, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest();
 
@@ -38,6 +39,11 @@ export class Host {
   saved(at: number) { this.savedAt = at; this.send(this.when()); }
   /** As an age: the clocks of two computers differ. */
   private when(answer: { yours?: boolean; bad?: string } = {}) { return pack(SAVE, new TextEncoder().encode(JSON.stringify({ ago: this.savedAt ? Date.now() - this.savedAt : null, ...answer }))); }
+  /** The models of the server: what they answer, and which ones are at work. */
+  assistant: ((kind: keyof Asks, ask: never, signal: AbortSignal) => AsyncIterable<string>) | null = null;
+  private ai: Record<Duty, string> = { check: '', explain: '' };
+  offers(ai: Record<Duty, string>) { if (JSON.stringify(ai) === JSON.stringify(this.ai)) return; this.ai = ai; this.send(this.models()); }
+  private models() { return pack(AI, new TextEncoder().encode(JSON.stringify(this.ai))); }
   get count() { return this.peers.size; }
   private send(m: Uint8Array, except?: unknown) { for (const p of this.peers) if (p !== except && p.readyState === 1) p.send(m); }
   /** Tells everybody that a file can be fetched. */
@@ -53,6 +59,14 @@ export class Host {
       if (Number(req.headers['content-length'] ?? Infinity) > 5e6) return say(413);
       const asked: unknown = JSON.parse(await text(req));
       return Array.isArray(asked) ? say(200, JSON.stringify(asked.filter((f) => isMedia(f) && !this.media.has(f)))) : say(400);
+    }
+    const kind = /^\/ai\/(check|define|explain)$/.exec(req.url ?? '')?.[1] as keyof Asks | undefined;
+    if (kind && req.method === 'POST') {
+      if (Number(req.headers['content-length'] ?? Infinity) > 5e5) return say(413);
+      const ask = JSON.parse(await text(req)) as never, gone = new AbortController(); res.on('close', () => gone.abort());
+      try { for await (const part of this.assistant!(kind, ask, gone.signal)) { if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); res.write(part); } res.end(); }
+      catch (e) { if (res.headersSent) res.destroy(); else say(503, JSON.stringify((e as Error).message)); }
+      return;
     }
     if (!isMedia(file)) return say(404);
     if (req.method === 'PUT') {
@@ -81,7 +95,7 @@ export class Host {
         else if (m[0] === SAVE) { let bad: string | undefined; try { this.onSave(); } catch (e) { bad = (e as Error).message; } p.send(this.when({ yours: true, bad })); }
       } catch { p.close(1007); }
     });
-    p.send(pack(FULL, Y.encodeStateAsUpdate(this.doc))); p.send(this.when());
+    p.send(pack(FULL, Y.encodeStateAsUpdate(this.doc))); p.send(this.when()); p.send(this.models());
     const here = [...this.aware.getStates().keys()];
     if (here.length) p.send(pack(AWARE, encodeAwarenessUpdate(this.aware, here)));
   }

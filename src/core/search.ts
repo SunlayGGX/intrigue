@@ -1,7 +1,7 @@
-import { itemsOf, isLive, pageOf, type Data } from './model.ts';
+import { itemsOf, isLive, pageOf, partsOf, type Data } from './model.ts';
 import { fold } from './text.ts';
 
-export type HitKind = 'story' | 'context' | 'chapter' | 'section' | 'scene' | 'character' | 'location' | 'side' | 'choice' | 'note' | 'picture' | 'comment';
+export type HitKind = 'story' | 'context' | 'chapter' | 'section' | 'scene' | 'character' | 'location' | 'term' | 'side' | 'choice' | 'note' | 'picture' | 'comment' | 'why';
 export interface Hit { kind: HitKind; id: string; story: string; /** The page to open. */ page: string; title: string; /** The words around the match, and where the match is in them. */ line: string; marks: [number, number][]; score: number }
 
 const spots = (s: string, terms: string[]) => { const f = fold(s), out: [number, number][] = []; for (const t of terms) for (let i = f.indexOf(t); i >= 0; i = f.indexOf(t, i + t.length)) out.push([i, i + t.length]); return out.sort((a, b) => a[0] - b[0]); };
@@ -23,9 +23,9 @@ export function search(d: Data, query: string, text: (id: string) => string, sto
   for (const c of d.chapters.values()) add(c.before ? 'context' : 'chapter', c.id, c.story, c.id, c.title || (c.before ? 'Before the story' : 'Untitled'), [c.hook, text(c.id)], 4);
   for (const s of d.sections.values()) add('section', s.id, s.story, s.id, s.title || 'Untitled', [s.hook, text(s.id)], 4);
   for (const s of d.scenes.values()) add('scene', s.id, s.story, s.id, s.title || 'Untitled', [s.hook, s.why ?? '', ...itemsOf(d, s.id).map((x) => x.label + (x.tutorial ? ', with a tutorial' : '')), s.tags.join(', '), text(s.id), s.ask ?? ''], 5);
-  for (const s of d.sheets.values()) add(s.kind === 'note' ? 'side' : s.kind, s.id, s.story, s.id, s.title || 'Untitled', [s.hook, (s.aka ?? []).join(', '), (s.tags ?? []).join(', '), ...itemsOf(d, s.id).map((f) => [f.label, f.detail].filter(Boolean).join(': ')), text(s.id)], 6);
+  for (const s of d.sheets.values()) add(s.kind === 'note' ? 'side' : s.kind, s.id, s.story, s.id, s.title || 'Untitled', [s.hook, s.quote ?? '', (s.aka ?? []).join(', '), (s.titles ?? []).join(', '), (s.tags ?? []).join(', '), ...itemsOf(d, s.id).map((f) => [f.label, f.detail].filter(Boolean).join(': ')), text(s.id), ...partsOf(d, s.id).map((p) => text(p.id).trim() && `${p.title}: ${text(p.id)}`)], 6);
   for (const o of d.options.values()) if (!o.gone) add('choice', o.id, o.story, o.scene, o.label, [o.effect], 3);
   for (const p of d.pins.values()) if (!p.gone && p.text) add(p.kind === 'note' ? 'note' : 'picture', p.id, p.story, p.on, name(p.on), [p.text], 2);
-  for (const c of d.comments.values()) if (!c.gone) add('comment', c.id, c.story, c.on, name(c.on), [`${c.by}: ${c.text}`], 1);
+  for (const c of d.comments.values()) if (!c.gone) add(c.why ? 'why' : 'comment', c.id, c.story, c.on, name(c.on), c.why ? [c.text, c.quote ?? ''] : [`${c.by}: ${c.text}`], c.why ? 3 : 1);
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }

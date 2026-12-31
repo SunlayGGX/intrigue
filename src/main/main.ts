@@ -10,10 +10,12 @@ import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } from 'electron';
 import * as Y from 'yjs';
 import { applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
-import { COLORS, type Net, type Prefs, type Start } from '../core/bridge.ts';
+import { MODELS, type Asks, type Duty } from '../core/assistant.ts';
+import { COLORS, type Bridge, type Net, type Point, type Prefs, type Start, type WordAction } from '../core/bridge.ts';
 import { schema } from '../core/schema.ts';
 import { certFingerprint, inviteOf, makeCertificate, readInvite, type Address } from './cert.ts';
 import { readDoc, readSafe, writeDoc, writeSafe } from './disk.ts';
+import { Engine } from './engine.ts';
 import { Link } from './link.ts';
 import { Media, isMedia, kindOf, typeOf } from './media.ts';
 import { Host } from './server.ts';
@@ -24,7 +26,7 @@ if (process.env.INTRIGUE_HOME) app.setPath('userData', path.resolve(process.env.
 app.setAppUserModelId('app.intrigue.desktop');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
+interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number; use?: Record<Duty, string> }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
 const home = app.getPath('userData'), settingsFile = path.join(home, 'settings.json'), dist = path.join(__dirname, '..', 'dist'), icon = path.join(__dirname, 'icon.ico');
 const saved = readSafe(settingsFile, (b) => JSON.parse(b.toString()) as Partial<Settings>) ?? {};
 const settings: Settings = { ...saved, prefs: { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], theme: 'system', seen: {}, ...saved.prefs }, server: { port: 4790, adapter: '', every: 5, ...saved.server } };
@@ -38,7 +40,7 @@ const folder = isServer ? path.resolve(process.env.INTRIGUE_DATA ?? (setup.data 
 const files = { doc: path.join(folder, 'stories', 'stories.bin'), base: path.join(folder, 'stories', 'last-sync.bin'), identity: path.join(folder, 'server', 'identity.json') };
 
 let win: BrowserWindow | null = null, tray: Tray | null = null, quitting = false;
-let doc: Y.Doc, media: Media, link: Link | null = null, host: Host | null = null, identity: { key: string; cert: string; team: string } | null = null;
+let doc: Y.Doc, media: Media, link: Link | null = null, host: Host | null = null, engine: Engine | null = null, identity: { key: string; cert: string; team: string } | null = null;
 let unsaved = false, savedAt = 0, problem = '', listening = false, timer: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
 const tell = (channel: string, x?: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, x); };
 
@@ -54,10 +56,11 @@ function pace() { clearInterval(timer); if (isServer) timer = setInterval(trySav
 // ---- Network ----
 const adapters = () => Object.entries(os.networkInterfaces()).map(([name, l]) => ({ name, addresses: (l ?? []).filter((a) => !a.internal && !a.address.startsWith('fe80')).map((a) => a.address).sort((a, b) => Number(a.includes(':')) - Number(b.includes(':'))) })).filter((a) => a.addresses.length);
 function netNow(): Net {
-  if (!host || !identity) return { role: 'client', state: link!.state, problem: link!.problem || problem, files: link!.files, savedAt, unsaved, link: { syncedAt: link!.syncedAt, savedAt: link!.savedAt, host: settings.link?.host ?? '', port: settings.link?.port ?? 4790, joined: !!settings.link } };
-  const s = settings.server, list = adapters(), ip = list.find((a) => a.name === s.adapter)?.addresses[0], at = !ip ? os.hostname() : ip.includes(':') ? `[${ip}]` : ip;
-  return { role: 'server', state: listening ? 'online' : 'offline', problem, files: 0, savedAt, unsaved, server: { ...s, adapters: list, computer: os.hostname(), invite: inviteOf({ host: at, port: s.port, key: identity.team, pin: certFingerprint(identity.cert) }), folder, people: host.count, atLogin: app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin } };
+  if (!host || !identity) return { role: 'client', state: link!.state, problem: link!.problem || problem, files: link!.files, savedAt, unsaved, link: { syncedAt: link!.syncedAt, savedAt: link!.savedAt, host: settings.link?.host ?? '', port: settings.link?.port ?? 4790, joined: !!settings.link }, ai: link!.ai };
+  const { use: _use, ...s } = settings.server, list = adapters(), ip = list.find((a) => a.name === s.adapter)?.addresses[0], at = !ip ? os.hostname() : ip.includes(':') ? `[${ip}]` : ip;
+  return { role: 'server', state: listening ? 'online' : 'offline', problem, files: 0, savedAt, unsaved, ai: atWork(), server: { ...s, assistant: { use: engine!.use, here: MODELS.filter((m) => engine!.has(m.id)).map((m) => m.id), coming: engine!.coming, problem: engine!.problem, memory: Math.round(os.totalmem() / 2 ** 30) }, adapters: list, computer: os.hostname(), invite: inviteOf({ host: at, port: s.port, key: identity.team, pin: certFingerprint(identity.cert) }), folder, people: host.count, atLogin: app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin } };
 }
+const atWork = (): Record<Duty, string> => ({ check: engine?.at('check')?.name ?? '', explain: engine?.at('explain')?.name ?? '' });
 let soon: NodeJS.Timeout | undefined;
 function tellNet() { clearTimeout(soon); soon = setTimeout(() => tell('net', netNow()), 50); }
 async function listen() {
@@ -85,6 +88,8 @@ function openCopy() {
     if (!identity) { identity = { ...makeCertificate(), team: crypto.randomBytes(24).toString('base64url') }; writeSafe(files.identity, JSON.stringify(identity)); }
     host = new Host(doc, media, identity, (f) => tell('file', f));
     host.aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin !== 'window') tell('aware', encodeAwarenessUpdate(host!.aware, [...added, ...updated, ...removed])); tellNet(); });
+    engine = new Engine(path.join(folder, 'assistant'), path.join(process.resourcesPath, 'runtime'), (u, o) => net.fetch(u, o), () => { settings.server.use = engine!.use; host!.offers(atWork()); tellNet(); }, process.env.INTRIGUE_ENGINE?.split('|'));
+    Object.assign(engine.use, settings.server.use); host.offers(atWork()); host.assistant = (kind, ask, signal) => engine!.ask(kind, ask, signal);
     host.savedAt = savedAt; host.onSave = () => save(true);
     pace(); void listen();
   } else {
@@ -138,9 +143,11 @@ function openWindow() {
   win.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'F11') win?.setFullScreen(!win.isFullScreen()); });
   win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) win?.reload(); });
   win.webContents.on('context-menu', (_e, p) => {
-    const wc = win!.webContents, items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) }));
+    const wc = win!.webContents, at = pointed, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
+    if (at?.fix !== undefined) items.unshift({ label: at.fix ? `Change to “${at.fix}”` : `Remove “${at.text}”`, click: act('fix') }, { type: 'separator' });
     if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
     if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Paste without format', role: 'pasteAndMatchStyle', enabled: p.editFlags.canPaste }); else if (p.selectionText.trim()) items.push({ role: 'copy' });
+    if (at) items.push({ type: 'separator' }, ...(at.word ? [{ label: 'Definition', click: act('define') }] : []), { label: 'What does it mean?', click: act('explain') }, ...(at.word ? [{ label: 'Add definition…', click: act('add') }] : []), ...(at.inText ? [{ label: 'Add explanatory side note…', click: act('why') }] : []));
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win! });
   });
   win.on('session-end', leave);
@@ -159,7 +166,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) app.qui
 else {
   app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) app.quit(); else show(); });
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => { link?.close(); void host?.stop(); if (doc) leave(); });
+  app.on('will-quit', () => { link?.close(); engine?.stop(); void host?.stop(); if (doc) leave(); });
   app.on('web-contents-created', (_e, wc) => {
     // Web and mail links go to the programs of the user; the window shows this app only.
     wc.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
@@ -171,6 +178,7 @@ else {
     nativeTheme.themeSource = settings.prefs.theme;
     protocol.handle('app', (r) => serve(r).catch(() => new Response('', { status: 500 })));
     session.defaultSession.setPermissionRequestHandler((_wc, p, answer) => answer(p === 'clipboard-sanitized-write' || p === 'fullscreen'));
+    const speak = session.defaultSession; speak.setSpellCheckerLanguages(['en-US', 'fr'].filter((l) => speak.availableSpellCheckerLanguages.includes(l)));
     try { openCopy(); } catch (e) { dialog.showErrorBox('Intrigue cannot open its database', `${folder}\n\n${(e as Error).message}`); quitting = true; return app.exit(1); }
     if (isServer) {
       tray = new Tray(icon); tray.setToolTip('Intrigue server');
@@ -213,6 +221,30 @@ ipcMain.handle('server', async (_e, p: { port?: number; adapter?: string; every?
   if (move) await listen(); else tellNet();
 });
 ipcMain.handle('save-now', async () => { save(true); if (link && link.state !== 'online') return 'here'; await link?.save(); return 'server'; });
+// ---- The model of the server, and the dictionary ----
+let pointed: Point | null = null;
+ipcMain.on('point', (e, p: Point | null) => { pointed = p; e.returnValue = 0; });
+const asking = new Map<string, AbortController>();
+ipcMain.handle('ask', async (_e, id: string, kind: keyof Asks, ask: any) => {
+  const stop = new AbortController(); asking.set(id, stop); let all = '';
+  try { for await (const part of (engine ?? link!).ask(kind, ask, stop.signal)) { all += part; tell('said', { id, part }); } return all; } finally { asking.delete(id); }
+});
+ipcMain.on('hush', (_e, id: string) => asking.get(id)?.abort());
+ipcMain.handle('assistant', async (_e, p: Parameters<Bridge['assistant']>[0]) => {
+  if (!engine) return;
+  if (p.use) { Object.assign(engine.use, p.use); engine.settle(); }
+  if (p.cancel) engine.cancel();
+  if (p.remove) await engine.remove(p.remove);
+  if (p.get) void engine.download(p.get).then(keep);
+  keep();
+});
+/** Only this word goes out, to Wiktionary, and only when somebody asks for its definition. */
+ipcMain.handle('look-up', async (_e, word: string, french: boolean) => {
+  if (settings.prefs.noLookup) return null;
+  const w = encodeURIComponent(word.trim().slice(0, 60).replace(/ /g, '_')), r = await net.fetch(french ? `https://fr.wiktionary.org/w/api.php?action=parse&page=${w}&prop=text&redirects=1&format=json&formatversion=2` : `https://en.wiktionary.org/api/rest_v1/page/definition/${w}?redirect=true`, { signal: AbortSignal.timeout(8e3), credentials: 'omit' });
+  if (r.status === 404) return null; if (!r.ok) throw new Error(String(r.status));
+  return r.text();
+});
 ipcMain.handle('new-key', () => { identity!.team = crypto.randomBytes(24).toString('base64url'); writeSafe(files.identity, JSON.stringify(identity)); host!.lock(identity!.team); tellNet(); });
 ipcMain.handle('open-folder', () => { fs.mkdirSync(folder, { recursive: true }); void shell.openPath(folder); });
 ipcMain.handle('join', (_e, p: { invite?: string; host?: string; port?: number; fresh?: boolean }) => {

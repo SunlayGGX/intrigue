@@ -39,16 +39,6 @@ export function Segments<T extends string>({ value, options, onChange, label, cl
     <button key={id} type="button" role="radio" aria-checked={id === value} title={hint} className={cx(id === value && 'on')} onClick={() => onChange(id)}>{I && <I size={16} strokeWidth={1.8} />}{name}</button>)}</div>;
 }
 
-/** Text that grows with its content. Keeps what is typed while somebody else's change comes in elsewhere. */
-export function Field({ value, onChange, placeholder, label, className, lines, onEnter, autoFocus, onBlur, name }: { value: string; onChange(v: string): void; placeholder?: string; label: string; className?: string; /** Holds a name: no spell check. */ name?: boolean; /** Enter makes a new line. */ lines?: boolean; onEnter?(): void; autoFocus?: boolean; onBlur?(): void }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (autoFocus) ref.current!.focus(); }, [autoFocus]);
-  // A controlled textarea loses the caret when the value comes back later than the key: set it by hand.
-  useLayoutEffect(() => { const e = ref.current!; if (e.value !== value) { const at = e.selectionStart, mine = document.activeElement === e; e.value = value; if (mine) e.setSelectionRange(at, at); } }, [value]);
-  return <textarea ref={ref} rows={1} spellCheck={!name} defaultValue={value} className={cx('field', className)} aria-label={label} placeholder={placeholder ?? label} onBlur={onBlur}
-    onChange={(e) => onChange(lines ? e.target.value : e.target.value.replace(/\s*\n\s*/g, ' '))} onKeyDown={(e) => { if (e.key === 'Enter' && !lines && !e.nativeEvent.isComposing) { e.preventDefault(); if (onEnter) onEnter(); else e.currentTarget.blur(); } if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); } }} />;
-}
-
 /** A picture or a video of the media folder. One that has not arrived yet appears as soon as it does. */
 export function Pic({ file, kind, text = '', thumb, className, play, onClick, style }: { file: string; kind: string; text?: string; thumb?: boolean; className?: string; /** The video plays by itself, silently. */ play?: boolean; onClick?(): void; style?: CSSProperties }) {
   const [missing, setMissing] = useState(false), [, again] = useState(0);

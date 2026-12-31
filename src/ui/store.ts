@@ -28,7 +28,7 @@ export const night = new Cell(0);
 export const useNight = (on: boolean) => useEffect(() => { if (!on) return; night.set(night.value + 1); return () => night.set(night.value - 1); }, [on]);
 
 export type View = 'map' | 'rhythm' | 'page';
-export type Tab = 'about' | 'notes' | 'comments';
+export type Tab = 'about' | 'notes' | 'comments' | 'chat';
 export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles' | 'read' | 'board';
 export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** Characters, locations and notes are open beside the reader. */ beside: boolean; /** A comment or pin to bring into view. */ focus: string }
 export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', beside: false, focus: '' });
@@ -38,7 +38,7 @@ export const go = (p: Partial<Ui>) => { const v = { ...ui.value, ...p }; if (p.p
 export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'system', seen: {} });
 export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
 export const me = (): M.Me => ({ name: prefs.value.name || 'Someone', color: prefs.value.color });
-export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0, savedAt: 0, unsaved: false });
+export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0, savedAt: 0, unsaved: false, ai: { check: '', explain: '' } });
 export const about = { version: '', updated: '' };
 
 // ---- Data. Rows are read once and kept until they change; texts are read when somebody asks. ----
@@ -48,7 +48,7 @@ export const useData = () => useCell(data);
 export interface Digest { json: Json; text: string; words: number; options: string[]; /** Who speaks in it. */ who: string[]; pictures: { file: string; kind: string; text: string }[] }
 const digests = new Map<string, Digest>(), texts = new Cell(0);
 const NONE: Digest = { json: { type: 'doc' }, text: '', words: 0, options: [], who: [], pictures: [] };
-export const tableOf = (id: string): M.Table | null => M.PAGES.find((t) => M.table(doc, t).has(id)) ?? null;
+export const tableOf = (id: string): M.Table | null => M.TEXTS.find((t) => M.table(doc, t).has(id)) ?? null;
 export const bodyFor = (id: string) => { const t = tableOf(id); return t ? M.bodyOf(doc, t, id) : undefined; };
 export function digest(id: string): Digest {
   let d = digests.get(id);
@@ -62,7 +62,7 @@ export function digest(id: string): Digest {
 }
 /** Renders again when any text changes. */
 export const useTexts = () => useCell(texts);
-export const minutesFor = (d: M.Data, s: { id: string; hook: string }) => minutes(digest(s.id).words + countWords(s.hook), M.pinsOf(d, s.id).length);
+export const minutesFor = (d: M.Data, s: { id: string; hook: string }) => minutes([s, ...M.partsOf(d, s.id)].reduce((n, x) => n + digest(x.id).words, countWords(s.hook)), M.pinsOf(d, s.id).length);
 let textsSoon = 0;
 for (const t of M.TABLES) M.table(doc, t).observeDeep((events) => {
   const rows = new Set<string>(); let words = false;
@@ -96,7 +96,7 @@ export const stamp = () => ({ at: Date.now(), by: me().name });
 
 export const rowOf = M.pageOf;
 export const kindOfPage = (d: M.Data, id: string) => d.sheets.get(id)?.kind ?? (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : d.chapters.has(id) ? (d.chapters.get(id)!.before ? 'context' : 'chapter') : 'story');
-export function edit(id: string, p: Partial<M.Scene & M.Section & Pick<M.Sheet, 'aka'>>, typed = false) {
+export function edit(id: string, p: Partial<M.Scene & M.Section & Pick<M.Sheet, 'aka' | 'titles' | 'quote'>>, typed = false) {
   const t = tableOf(id); if (t) (typed ? typing : act)(() => M.patch(doc, t, id, { ...p, ...stamp() } as never));
 }
 /** The text of a page changed: say when and by whom, outside of the history. */
@@ -123,11 +123,13 @@ export function addChapter(story: string, from?: string): string {
 }
 /** The page about what happened before the story. */
 export const addContext = (story: string) => act(() => M.insert(doc, 'chapters', { story, before: true, title: '', hook: '', ord: 0, ...stamp() }));
-/** A new character, location or side note, at the end of its list. */
+/** A new character, location, word of the glossary or side note, at the end of its list. */
 export function addSheet(kind: M.Sheet['kind'], title = ''): string {
   const { story } = ui.value, all = M.sheetsOf(now(), story, kind);
   return act(() => M.insert(doc, 'sheets', { story, kind, title, hook: '', ord: (all.at(-1)?.ord ?? 0) + 1, tint: all.length % 8, ...stamp() }));
 }
+/** A new subject on the page of a character. `ord`: the usual subjects have the same place on every page. */
+export const addPart = (on: string, title: string, ord: number) => act(() => M.insert(doc, 'parts', { story: rowOf(now(), on)!.story, on, title, ord, ...stamp() }));
 /** Says who is on a page, or where it takes place. */
 export const link = (page: string, sheet: string, to: M.Move) => edit(page, { [M.linkTo(sheet)]: moveFor(now(), page, sheet, to) });
 /** The same, by any of its names: the sheet is made if there is none yet. */
@@ -219,8 +221,9 @@ aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origi
 ui.watch(() => { if (aware.getLocalState()?.page !== ui.value.page) aware.setLocalStateField('page', ui.value.page); });
 doc.on('update', (u: Uint8Array, origin: unknown) => { if (origin !== 'remote') bridge.update(u); });
 
-export async function start() {
+export async function start(word: Parameters<Bridge['on']>[0]['word']) {
   bridge.on({
+    word,
     update: (u) => Y.applyUpdate(doc, new Uint8Array(u), 'remote'),
     aware: (u) => applyAwarenessUpdate(aware, new Uint8Array(u), 'remote'),
     file: (f) => arrived.dispatchEvent(new CustomEvent('file', { detail: f })),

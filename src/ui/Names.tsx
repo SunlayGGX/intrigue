@@ -1,11 +1,11 @@
-// Characters and locations named in a text: a faint line under the name, and a small card on a click. Nothing is added to the text itself.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+// Characters, locations and words of the glossary in a text: a faint line under the name, and a small card on a click. Nothing is added to the text itself.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Extension } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { PanelRight } from 'lucide-react';
-import { isLive, sheetsOf } from '../core/model.ts';
+import { isLive, sheetsOf, type Data } from '../core/model.ts';
 import { finder } from '../core/names.ts';
 import { Item } from './bits.tsx';
 import { Glance, OpenIt } from './Cast.tsx';
@@ -14,17 +14,22 @@ import { go, useData, useUi } from './store.ts';
 
 export type Find = ReturnType<typeof finder>;
 /** Finds names in a text of the story. A new function only when somebody or some place is called differently. */
-export function useNames(self?: string): Find {
-  const d = useData(), { story } = useUi(), key = JSON.stringify((['character', 'location'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka]));
-  return useMemo(() => finder(d, story, self), [key, story, self]);
+export function useNames(self = ''): Find {
+  const d = useData(), { story } = useUi();
+  if (last.sheets !== d.sheets || last.story !== story) { const key = JSON.stringify((['character', 'location', 'term'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka, s.titles])); last = { sheets: d.sheets, story, key, all: key === last.key ? last.all : new Map() }; }
+  if (!last.all.has(self)) last.all.set(self, finder(d, story, self || undefined));
+  return last.all.get(self)!;
 }
+/** Shared by every box on screen. */
+let last: { sheets?: Data['sheets']; story: string; key: string; all: Map<string, Find> } = { story: '', key: '', all: new Map() };
 
 const KEY = new PluginKey<DecorationSet>('names');
 /** Marks the names in the editor, on screen only: the shared text does not change. A name is not a typo, so it is not spell-checked. */
-export const names = (find: { current: Find }) => Extension.create({ name: 'names', addProseMirrorPlugins: () => {
+export const names = (find: { current: Find }) => Extension.create({ name: 'names', addProseMirrorPlugins: () => [namesPlugin(find)] });
+export function namesPlugin(find: { current: Find }) {
   const mark = (doc: Node) => { const l: Decoration[] = []; doc.descendants((n, at) => { if (!n.isTextblock) return true; for (const x of find.current(n.textBetween(0, n.content.size, undefined, '\ufffc'))) l.push(Decoration.inline(at + 1 + x.from, at + 1 + x.to, { class: 'named', 'data-sheet': x.sheet, spellcheck: 'false' })); return false; }); return DecorationSet.create(doc, l); };
-  return [new Plugin({ key: KEY, state: { init: (_, s) => mark(s.doc), apply: (t, was, _old, s) => (t.docChanged || t.getMeta(KEY) ? mark(s.doc) : was) }, props: { decorations: (s) => KEY.getState(s) } })];
-} });
+  return new Plugin({ key: KEY, state: { init: (_, s) => mark(s.doc), apply: (t, was, _old, s) => (t.docChanged || t.getMeta(KEY) ? mark(s.doc) : was) }, props: { decorations: (s) => KEY.getState(s) } });
+}
 export const remark = (v: EditorView) => v.dispatch(v.state.tr.setMeta(KEY, true));
 
 /** The card of the name that was clicked, wherever it is written. It never takes the keyboard: typing goes on, and closes it. */

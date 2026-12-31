@@ -1,12 +1,14 @@
 // The panel on the right: what a page is, the notes left on it, and what people say about it.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CornerDownRight, ImagePlus, LayoutDashboard, Plus, RotateCcw, Split, StickyNote, Tent, Trash2, X } from 'lucide-react';
-import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
-import { Face, Field, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
+import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, whysOn, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
+import { Face, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
+import { Field } from './Field.tsx';
 import { ASK, Appears, Facts, Tags } from './Cast.tsx';
+import { Chats, chats } from './Chats.tsx';
 import { OptionPicker } from './Editor.tsx';
 import { titleOf } from './Outline.tsx';
-import { whenLabel } from './Prose.tsx';
+import { Told, whenLabel } from './Prose.tsx';
 import { Cell, act, addFiles, addScene, digest, doc, edit, erase, go, kindOfPage, me, now, pickFiles, remove, rowOf, setOnlyIf, stamp, toast, typing, useCell, useData, useTexts, useUi, type Tab } from './store.ts';
 
 /** Words picked in the text, waiting for a comment. */
@@ -25,7 +27,7 @@ const Heat = ({ scene: s }: { scene: Scene }) => <div className="heat" role="rad
 /** The question put to the player, its answers, and where each one leads. */
 export function Choice({ scene: s }: { scene: Scene }) {
   const d = useData(), options = optionsOf(d, s.id), scenes = scenesOf(d, s.story);
-  const add = () => { const id = act(() => insert(doc, 'options', { story: s.story, scene: s.id, label: '', effect: '', ord: (options.at(-1)?.ord ?? 0) + 1 })); setTimeout(() => document.getElementById(`o${id}`)?.querySelector('textarea')?.focus()); };
+  const add = () => { const id = act(() => insert(doc, 'options', { story: s.story, scene: s.id, label: '', effect: '', ord: (options.at(-1)?.ord ?? 0) + 1 })); setTimeout(() => document.getElementById(`o${id}`)?.querySelector<HTMLElement>('.field')?.focus()); };
   if (!options.length && !s.ask) return <button type="button" className="btn quiet" onClick={() => { add(); if (options.length === 0) add(); }}><Split size={16} />Let the player choose here</button>;
   return <div className="choice"><Field value={s.ask ?? ''} label="What does the player decide?" className="ask" onChange={(v) => edit(s.id, { ask: v }, true)} />
     {options.map((o, i) => {
@@ -42,9 +44,9 @@ export function Choice({ scene: s }: { scene: Scene }) {
 function About({ id }: { id: string }) {
   const d = useData(), u = useUi(), row = rowOf(d, id)!, kind = kindOfPage(d, id), s = row as Scene; useTexts();
   const cover = coverOf(d, row), poles = polesOf(d, row.story), first = digest(id).text.slice(0, 260), lone = u.view !== 'page';
-  return <div className="about" key={id}>
+  return <div className="about" key={id} data-page={id}>
     {lone && <div className="peek">{cover?.file && <Pic thumb file={cover.file} kind={cover.kind} onClick={() => go({ view: 'page' })} />}
-      <Field value={row.title} label="Title" className="title" name={kind === 'character' || kind === 'location'} autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field value={row.hook} lines={kind === 'note'} label={ASK[kind]} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
+      <Field value={row.title} label="Title" className="title" name={kind === 'character' || kind === 'location' || kind === 'term'} autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field value={row.hook} lines={kind === 'note' || kind === 'term'} label={ASK[kind]} self={id} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
       {first && <p className="first">{first}{first.length === 260 && '…'}</p>}<button className="btn" onClick={() => go({ view: 'page' })}>Open the page<ArrowUpRight size={16} /></button></div>}
     {lone && <Facts id={id} />}
     {lone && (kind === 'character' || kind === 'location') && <Row name="In the story"><Appears id={id} /></Row>}
@@ -71,9 +73,11 @@ export function addNote(on: string, at?: { x: number; y: number }) {
   return act(() => insert(doc, 'pins', { story, on, kind: 'note', text: '', job: 'all', ord, by: me().name, at: Date.now(), ...at }));
 }
 function Notes({ id }: { id: string }) {
-  const d = useData(), pins = pinsOf(d, id), notes = pins.filter((p) => p.kind === 'note'), pictures = pins.filter((p) => p.kind !== 'note'), [last, setLast] = useState('');
-  return <div className="notes">
-    {!notes.length && <p className="empty"><StickyNote size={22} strokeWidth={1.5} />Notes are for the team, not for the story: a mood, a constraint, a question. Mark who each one is for.</p>}
+  const d = useData(), u = useUi(), pins = pinsOf(d, id), notes = pins.filter((p) => p.kind === 'note'), pictures = pins.filter((p) => p.kind !== 'note'), whys = whysOn(d, id), [last, setLast] = useState('');
+  useEffect(() => { if (whys.some((c) => c.id === u.focus)) document.getElementById(`why-${u.focus}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [u.focus]);
+  return <div className="notes" data-page={id}>
+    {whys.length > 0 && <><h4>Explanatory side notes</h4>{whys.map((c) => <article key={c.id} id={`why-${c.id}`} className={cx('note why', u.focus === c.id && 'on')} onClick={() => go({ focus: c.id })}><blockquote>{c.quote}</blockquote><Field lines value={c.text} label="The explanation" onChange={(v) => typing(() => patch(doc, 'comments', c.id, { text: v }))} /><footer><small>{c.by}</small><IconButton icon={Trash2} size={14} label="Delete the explanation" onClick={(e) => { e.stopPropagation(); remove('comments', c.id); removed('Explanation'); }} /></footer></article>)}<h4>For the team</h4></>}
+    {!notes.length && <p className="empty"><StickyNote size={22} strokeWidth={1.5} />Notes are for the team, not for the story: a mood, a constraint, a question. Mark who each one is for. To explain words of the story to its readers, right-click them in the text.</p>}
     {notes.map((p) => <article key={p.id} className="note" data-job={p.job}><Field lines autoFocus={p.id === last} value={p.text} label="Note" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} /><footer><JobPick value={p.job} onChange={(j) => setJob(p, j)} /><small>{p.by}</small><IconButton icon={Trash2} size={14} label="Delete the note" onClick={() => { remove('pins', p.id); removed('Note'); }} /></footer></article>)}
     <button className="btn quiet" onClick={() => setLast(addNote(id))}><Plus size={16} />Note</button>
     <h4>Moodboard</h4>
@@ -86,9 +90,9 @@ function Thread({ c, whole }: { c: Comment; whole?: boolean }) {
   const d = useData(), u = useUi(), ref = useRef<HTMLElement>(null), [text, setText] = useState(''), replies = commentsOn(d, c.on).filter((x) => x.re === c.id), on = u.focus === c.id, pin = c.pin ? d.pins.get(c.pin) : undefined;
   useEffect(() => { if (on) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [on]);
   const reply = () => { if (text.trim()) act(() => insert(doc, 'comments', { story: c.story, on: c.on, by: me().name, color: me().color, at: Date.now(), text: text.trim(), re: c.id })); setText(''); };
-  return <article ref={ref} className={cx('talk', on && 'on', c.done && 'done')} onClick={() => go({ focus: c.id, ...(whole ? { page: c.on } : {}) })}>
+  return <article ref={ref} className={cx('talk', on && 'on', c.done && 'done')} onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-sheet]')) go({ focus: c.id, ...(whole ? { page: c.on } : {}) }); }}>
     {whole && <h5>{titleOf(rowOf(d, c.on)!)}</h5>}{pin?.file && !pin.gone && <Pic thumb file={pin.file} kind={pin.kind} />}{c.quote && <blockquote>{c.quote}</blockquote>}
-    {[c, ...replies].map((x) => <div key={x.id} className="say"><Face name={x.by} color={x.color} /><div><b>{x.by}</b><small>{ago(x.at)}</small><p>{x.text}</p></div></div>)}
+    {[c, ...replies].map((x) => <div key={x.id} className="say"><Face name={x.by} color={x.color} /><div><b>{x.by}</b><small>{ago(x.at)}</small><p><Told text={x.text} /></p></div></div>)}
     <footer onClick={(e) => e.stopPropagation()}><Field lines={false} className="draft" value={text} label="Reply" onChange={setText} onEnter={reply} /><IconButton icon={c.done ? RotateCcw : Check} size={15} label={c.done ? 'Open again' : 'Settled'} onClick={() => act(() => patch(doc, 'comments', c.id, { done: c.done ? undefined : true }))} />{c.by === me().name && <IconButton icon={Trash2} size={14} label="Delete the comment" onClick={() => { remove('comments', c.id); removed('Comment'); }} />}</footer>
   </article>;
 }
@@ -99,7 +103,7 @@ export function Composer({ on, quote, pin, id, onDone, autoFocus }: { on: string
 }
 function Comments({ id }: { id: string }) {
   const d = useData(), u = useUi(), w = useCell(draft), [whole, setWhole] = useState<'page' | 'all'>(id ? 'page' : 'all'), [done, setDone] = useState(false), all = whole === 'all' || !id;
-  const list = (all ? [...d.comments.values()].filter((c) => c.story === u.story && !c.gone && isLive(d, c.on)).sort((a, b) => b.at - a.at) : commentsOn(d, id)).filter((c) => !c.re), open = list.filter((c) => !c.done), old = list.filter((c) => c.done);
+  const list = (all ? [...d.comments.values()].filter((c) => c.story === u.story && !c.gone && !c.why && isLive(d, c.on)).sort((a, b) => b.at - a.at) : commentsOn(d, id)).filter((c) => !c.re), open = list.filter((c) => !c.done), old = list.filter((c) => c.done);
   return <div className="comments">
     <Segments<'page' | 'all'> label="Which comments" value={all ? 'all' : 'page'} options={[{ id: 'page', name: 'This page' }, { id: 'all', name: 'Whole story' }]} onChange={setWhole} />
     {!all && (w?.on === id ? <Composer key={w.id} autoFocus on={id} id={w.id} quote={w.quote} pin={w.pin} onDone={() => draft.set(null)} /> : <Composer on={id} />)}
@@ -111,9 +115,9 @@ function Comments({ id }: { id: string }) {
 
 export function Side() {
   const d = useData(), u = useUi(), id = isLive(d, u.page) ? u.page : '';
-  const notes = pinsOf(d, id).filter((p) => p.kind === 'note').length, talk = commentsOn(d, id).filter((c) => !c.done && !c.re).length, tab: Tab = id ? u.tab : 'comments';
+  const all = useCell(chats).length, notes = pinsOf(d, id).filter((p) => p.kind === 'note').length + whysOn(d, id).length, talk = commentsOn(d, id).filter((c) => !c.done && !c.re).length, tab: Tab = u.tab === 'chat' && all ? 'chat' : !id ? 'comments' : u.tab === 'chat' ? 'about' : u.tab;
   return <aside className="side" aria-label="Details">
-    <Segments className="tabs" label="Details" value={tab} options={[...(id ? [{ id: 'about' as const, name: 'About' }, { id: 'notes' as const, name: notes ? `Notes ${notes}` : 'Notes' }] : []), { id: 'comments' as const, name: talk ? `Comments ${talk}` : 'Comments' }]} onChange={(t) => go({ tab: t })} />
-    <div className="side-body">{tab === 'about' ? <About id={id} /> : tab === 'notes' ? <Notes id={id} key={id} /> : <Comments id={id} key={id} />}</div>
+    <Segments className="tabs" label="Details" value={tab} options={[...(id ? [{ id: 'about' as const, name: 'About' }, { id: 'notes' as const, name: notes ? `Notes ${notes}` : 'Notes' }] : []), { id: 'comments' as const, name: talk ? `Comments ${talk}` : 'Comments' }, ...(all ? [{ id: 'chat' as const, name: all > 1 ? `Chats ${all}` : 'Chat' }] : [])]} onChange={(t) => go({ tab: t })} />
+    <div className="side-body">{tab === 'chat' ? <Chats /> : tab === 'about' ? <About id={id} /> : tab === 'notes' ? <Notes id={id} key={id} /> : <Comments id={id} key={id} />}</div>
   </aside>;
 }

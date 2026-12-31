@@ -3,7 +3,8 @@ import { memo, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { NodeResizer, ReactFlow, ReactFlowProvider, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import { ImagePlus, LayoutGrid, Maximize, MessageSquare, StickyNote, Trash2, X } from 'lucide-react';
 import { newId, patch, pinsOf, type Pin } from '../core/model.ts';
-import { Field, IconButton, Pic, cx, ratio } from './bits.tsx';
+import { IconButton, Pic, cx, ratio } from './bits.tsx';
+import { Field } from './Field.tsx';
 import { titleOf } from './Outline.tsx';
 import { JobPick, addNote, comment, removed, setJob } from './Side.tsx';
 import { act, addFiles, doc, go, pickFiles, remove, rowOf, typing, useData, useUi } from './store.ts';
@@ -36,8 +37,8 @@ function Canvas({ on }: { on: string }) {
     const placed = pins.filter((p) => p.x !== undefined), foot = placed.length ? Math.max(...placed.map((p) => p.y! + (p.kind === 'note' ? 200 : sizeOf(p) / ratio(p)))) + 40 : 0, rest = arrange(pins.filter((p) => p.x === undefined), foot);
     return pins.map((p): PinNode => ({ id: p.id, type: 'pin', position: drag?.id === p.id ? { x: drag.x, y: drag.y } : p.x !== undefined ? { x: p.x, y: p.y! } : rest.get(p.id)!, data: { pin: p }, style: { width: sizeOf(p) }, selected: p.id === picked, zIndex: p.id === picked ? 10 : p.kind === 'note' ? 2 : 1 }));
   }, [d.pins, on, drag, picked]);
-  useEffect(() => { const f = (e: ClipboardEvent) => { const l = [...(e.clipboardData?.files ?? [])]; if (l.length && !(e.target as HTMLElement).closest('textarea, input')) { e.preventDefault(); const b = document.querySelector('.board-canvas')!.getBoundingClientRect(); void addFiles(on, l, flow.screenToFlowPosition({ x: b.x + b.width / 2 - 100, y: b.y + b.height / 2 - 100 })); } }; window.addEventListener('paste', f); return () => window.removeEventListener('paste', f); }, [on]);
-  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.key === 'Delete' || e.key === 'Backspace') && picked && !(e.target as HTMLElement).closest('textarea, input')) { remove('pins', picked); setPicked(''); removed('Pin'); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [picked]);
+  useEffect(() => { const f = (e: ClipboardEvent) => { const l = [...(e.clipboardData?.files ?? [])]; if (l.length && !(e.target as HTMLElement).closest('input, .field')) { e.preventDefault(); const b = document.querySelector('.board-canvas')!.getBoundingClientRect(); void addFiles(on, l, flow.screenToFlowPosition({ x: b.x + b.width / 2 - 100, y: b.y + b.height / 2 - 100 })); } }; window.addEventListener('paste', f); return () => window.removeEventListener('paste', f); }, [on]);
+  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.key === 'Delete' || e.key === 'Backspace') && picked && !(e.target as HTMLElement).closest('input, .field')) { remove('pins', picked); setPicked(''); removed('Pin'); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [picked]);
   const drop = (e: DragEvent) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); void addFiles(on, e.dataTransfer.files, flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })); };
   const middle = () => { const b = document.querySelector('.board-canvas')!.getBoundingClientRect(); return flow.screenToFlowPosition({ x: b.x + b.width / 2 - 100, y: b.y + b.height / 2 - 60 }); };
   return <div className="board-canvas" onDragOver={(e) => e.preventDefault()} onDrop={drop}>

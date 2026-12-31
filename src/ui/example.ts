@@ -1,8 +1,9 @@
 // A small story to look around in: a valley under the clouds, and the cable car that leaves it. Its pictures are painted here.
 import type { Json } from '../core/merge.ts';
-import { writeBody } from '../core/merge.ts';
+import { readBody, writeBody } from '../core/merge.ts';
 import { PAGES, insert, linkTo, newId, newScene, patch, STRUCTURES, storiesOf, table, type Job, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { schema } from '../core/schema.ts';
+import { anchor, plainText } from '../core/text.ts';
 import { act, bodyFor, bridge, doc, me, now } from './store.ts';
 
 interface Look { sky: [string, string, string]; far: string; near: string; sun?: [x: number, y: number, r: number, color: string]; cloud?: string; cabin?: [x: number, size: number, lit?: boolean]; pylon?: number; station?: boolean; stars?: boolean; birds?: boolean; ridge?: number }
@@ -90,12 +91,16 @@ export async function makeExample(): Promise<string> {
 
     const sheet = (kind: Sheet['kind'], title: string, hook: string, tint: number, picture = '', tags?: string[], ...body: Json[]) => { const id = insert(doc, 'sheets', { story, kind, title, hook, tint, tags, ord: ++ord, ...stamp }); if (picture) pin(id, picture); if (body.length) writeBody(schema, bodyFor(id)!, { type: 'doc', content: body }); return id; };
     const has = (on: string, ...l: [string, string][]) => l.forEach(([label, detail]) => insert(doc, 'items', { story, on, label, detail, ord: ++ord }));
-    const noor = sheet('character', 'Noor', 'Mechanic of the lower station. Oils a cable car that nobody takes.', 0, 'noor', undefined, p('Talks to machines more than to people. Hums when she is afraid, and never notices.'), p('Always wears the red scarf: from far away, it is how the player finds her.'));
-    const ilan = sheet('character', 'Ilan', 'Built the line forty years ago, and has been waiting on it for a while.', 5, 'ilan', undefined, p('Never in a hurry. Knows more about the summit than he says, and says so.'));
-    const voice = sheet('character', 'The voice', 'Asks for a cabin, from a station that is closed.', 1, 'mother', undefined, p('A recording. It is the mother of Noor, ten years younger than she would be now.')); patch(doc, 'sheets', voice, { aka: ['The operator'] });
+    const noor = sheet('character', 'Noor', 'Mechanic of the lower station. Oils a cable car that nobody takes.', 0, 'noor', undefined);
+    const subject = (on: string, title: string, at: number, text: string) => writeBody(schema, bodyFor(insert(doc, 'parts', { story, on, title, ord: at, ...stamp }))!, { type: 'doc', content: [p(text)] });
+    subject(noor, 'Looks', 1, 'Always wears the red scarf: from far away, it is how the player finds her. Grease up to the elbows.'); subject(noor, 'Voice', 2, 'Short sentences. Talks to machines more than to people, and more kindly.'); subject(noor, 'Habits', 4, 'Hums when she is afraid, and never notices.');
+    const ilan = sheet('character', 'Ilan', 'Built the line forty years ago, and has been waiting on it for a while.', 5, 'ilan', undefined); subject(ilan, 'Personality', 3, 'Never in a hurry.'); subject(ilan, 'Secrets', 10, 'Knows more about the summit than he says, and says so.');
+    const voice = sheet('character', 'The voice', 'Asks for a cabin, from a station that is closed.', 1, 'mother', undefined); subject(voice, 'Secrets', 10, 'A recording. It is the mother of Noor, ten years younger than she would be now.'); patch(doc, 'sheets', voice, { aka: ['The operator'] });
+    patch(doc, 'sheets', noor, { titles: ['Keeper of the line'], quote: 'Good morning, number four. Nobody today either.' }); patch(doc, 'sheets', ilan, { titles: ['Builder of the line', 'Engineer'], quote: 'I am not late. The cabin is ten years late.' });
     const twins = sheet('character', 'The twins', 'Two children next door. One sentence, two mouths.', 3);
     const lower = sheet('location', 'Lower station', 'Where the line starts, under the clouds. Home.', 0, 'valley', ['Safe area', 'Hub'], p('Warm, small, and full of things that Noor has repaired twice.')), line = sheet('location', 'The line', 'Eighteen pylons, from the valley to the summit.', 4, 'pylon', ['Wilderness']), top = sheet('location', 'Summit station', 'In order, lit, and empty.', 6, 'summit', ['Safe area', 'Secret area']);
     has(lower, ['Workbench', 'repair and upgrade the cabin'], ['Logbook', 'save point'], ['Radio', 'starts the story, stays usable']); has(top, ['Tape machine', 'on the desk, seen from the door'], ['Bed', 'save point'], ['Window', 'the only view of the whole valley']);
+    patch(doc, 'sheets', sheet('term', 'Pylon', 'A steel tower that holds the cable. There are eighteen, and the player learns to count them by ear.', 4), { aka: ['pylons'] }); patch(doc, 'sheets', sheet('term', 'Number four', 'The red cabin. Noor talks to it as to a colleague.', 6), { aka: ['cabin four'] });
     sheet('note', 'What the group is after', 'Reach the summit, find out who is calling, and bring them home.', 2); sheet('note', 'Tone', 'No villain. The mountain is never angry, only far.', 3);
     const at = (page: string, move: Partial<Record<Move, string[]>>, ...places: string[]) => { const m = table(doc, PAGES.find((t) => table(doc, t).has(page))!).get(page)!; for (const [k, l] of Object.entries(move)) for (const id of l) m.set(linkTo(id), k); for (const id of places) m.set(linkTo(id), 'in'); };
     const before = insert(doc, 'chapters', { story, before: true, title: 'The year the line closed', hook: 'Ten years ago, the clouds came down on the valley, and the last cabin came back empty.', ord: 0, ...stamp }); pin(before, 'fog'); at(before, { in: [noor], last: [voice] }, lower);
@@ -109,6 +114,9 @@ export async function makeExample(): Promise<string> {
     const radio = scene(a, 'The radio wakes up', 'A voice from the summit station, closed for ten years, asks for a cabin.', 'radio', 3, { pole: 'Inciting incident', tags: ['Radio'] },
       p('The radio has hissed for so long that Noor no longer hears it. Then it stops hissing.'), say('THE VOICE', 'Lower station, this is the summit. We need a cabin. Please hurry.'), p('Nobody lives at the summit. Noor looks at the lever for a long time.'));
     note(radio, 'sound', 'The hiss stops half a second before the voice. That silence is the scare.');
+    /** An explanation of some words, for the readers who want it. */
+    const why = (page: string, quote: string, text: string) => { const json = readBody(bodyFor(page)), block = plainText(json).split('\n').find((l) => l.includes(quote))!, n = block.indexOf(quote), id = insert(doc, 'comments', { why: true, story, on: page, by: who.name, color: who.color, at: Date.now(), text, quote }); writeBody(schema, bodyFor(page)!, anchor(json, id, { block, nth: 0, at: n }, { block, nth: 0, at: n + quote.length })!); };
+    why(radio, 'Noor looks at the lever for a long time', 'She knows this voice, and does not dare to say it, even to herself. It is why she leaves without telling anybody.');
     const tools = scene(a, 'Borrowed tools', 'The children next door lend their toolbox, and want a story in return.', 'tools', 2, { need: 'optional', cut: 'maybe', tags: ['Toolbox'] }, p('A short repair puzzle that teaches the wrench. If we cut it, the wrench is simply in the cabin.'));
 
     const b = section('First ascent', 'Up the line, blind, with ten years of rust', 4);

@@ -5,6 +5,8 @@ import { Face, IconButton, Item, Menu, Segments, cx } from './bits.tsx';
 import { Board } from './Board.tsx';
 import { MapView } from './MapView.tsx';
 import { NameCard } from './Names.tsx';
+import { MistakeCard } from './Proof.tsx';
+import { WordCard } from './Words.tsx';
 import { Outline, titleOf } from './Outline.tsx';
 import { Page } from './Page.tsx';
 import { PageMenu } from './PageMenu.tsx';
@@ -15,7 +17,7 @@ import { Side } from './Side.tsx';
 import { about, bridge, go, history, night, people, prefs, rowOf, saveNow, toast, toasts, undo, useCell, useData, useUi, type View } from './store.ts';
 
 /** Fields of the shared document use the history of the app; the other ones keep their own. */
-const own = (t: EventTarget | null) => { const e = (t as HTMLElement).closest?.('input, textarea'); return !!e && !(e.classList.contains('field') && !e.classList.contains('draft')); };
+const own = (t: EventTarget | null) => { return !!(t as HTMLElement).closest?.('input, .field.draft'); };
 
 export function App() {
   const d = useData(), u = useUi(), here = useCell(people), h = useCell(history), notes = useCell(toasts), p = useCell(prefs), dim = useCell(night) > 0, stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
@@ -51,6 +53,6 @@ export function App() {
       <IconButton icon={PanelRight} on={u.side} label="Details" onClick={() => go({ side: !u.side })} /><IconButton icon={Gear} label="Settings" onClick={() => go({ panel: 'settings' })} /></header>
     <div className="body">{u.outline && <Outline />}<main className="view" key={u.view}>{u.view === 'map' ? <MapView key={u.story} /> : u.view === 'rhythm' ? <Rhythm /> : <Page />}</main>{u.side && <Side />}</div>
     {u.panel === 'search' && <SearchPanel />}{u.panel === 'settings' && <Settings />}{u.panel === 'conflicts' && <Conflicts />}{u.panel === 'trash' && <Trash />}{u.panel === 'poles' && <Poles />}{u.panel === 'board' && <Board />}{u.panel === 'read' && <Read />}
-    <PageMenu /><NameCard />{messages}
+    <PageMenu /><NameCard /><WordCard /><MistakeCard />{messages}
   </div>;
 }
