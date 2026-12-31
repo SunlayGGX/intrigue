@@ -11,15 +11,19 @@ Plan the story of a game as a map of chapters, scenes, choices and pictures, tog
 | | |
 |---|---|
 | **Map** | A story has chapters, a chapter has sections, a section has scenes. Sections are sheets, scenes are cards, the red line is the way of the player. Drag a card to move the scene. Pull a line out of an answer to say where it leads. |
-| **Scenes** | Mandatory or optional, can be cut or not, gaps to fill later, endings, tentpoles, tension, tags for people and places. |
+| **Scenes** | Mandatory or optional, can be cut or not, gaps to fill later, endings, tentpoles, tension, tags. |
+| **Who, where, why, learns** | Short answers on top of a scene, so that the text does not have to give them. Characters stay from one page to the next until you say that they leave, and follow the answers of the player: somebody who only joins after one answer is marked so in the scenes after it. Locations are set page by page. *Learns* lists what the player picks up in the scene, and whether a tutorial teaches it. |
+| **Characters, locations, side notes** | Always under the outline. Open one in place, several at once, or as a page with text, moodboard and comments. A location has a type (town, dungeon, safe area, anything) and a list of facilities that must be found there. A character can have pseudonyms. *Show on the map* lights up the scenes of a character or a location. |
+| **Names in the text** | Names and pseudonyms of characters, and names of locations, are found while you write. A faint line marks them, a click shows who or what it is, and the spell checker leaves them alone. |
+| **Before the story** | One page for what happened before the first scene. It opens the story in the reader, and its characters are there when the story starts. |
 | **Choices** | An answer can open scenes, or only change a passage inside a later scene. |
 | **Outline** | The whole tree on the left. Close the chapters and sections you do not need now, drag to reorder, right-click to open, add, split or delete. |
 | **Rhythm** | The tension of the story over its tentpoles (three acts, hero's journey, four parts, or your own), and a list of the places where it sags. |
-| **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene. A version with only what is new to you. Notes filtered for art, level design or sound. |
+| **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene. A version with only what is new to you. Notes filtered for art, level design or sound. Characters, locations and side notes open beside the story with <kbd>C</kbd>. |
 | **Pages** | Bold, italic, fonts, sizes, colors, links, lists, pictures and videos in the text. Type `/Mira: ` at the start of a line for dialogue. Undo and redo everywhere. |
-| **Moodboards, notes, comments** | On every story, chapter, section and scene. Comments also on selected words. |
-| **Search** | Scenes, text, notes, comments and tags, with <kbd>Ctrl</kbd> <kbd>K</kbd>. |
-| **Team** | Live work with names and cursors. Offline work is merged later. Light, dark and system appearance. |
+| **Moodboards, notes, comments** | On every story, chapter, section, scene, character and location. Comments also on selected words. |
+| **Search** | Scenes, characters, locations, text, notes, comments and tags, with <kbd>Ctrl</kbd> <kbd>K</kbd>. |
+| **Team** | Live work with names and cursors. Offline work is merged later. The top bar says when your work was last synced and saved, and *Save now* (<kbd>Ctrl</kbd> <kbd>S</kbd>) asks the server to save at once. Light, dark and system appearance. |
 
 ![The reader: a question to the player, next to the picture of the scene](docs/img/choice.webp)
 
@@ -43,10 +47,10 @@ Uninstall from Windows Settings, Apps. The database of a server is never deleted
 ## How the team shares work
 
 - Everybody has the whole story and all pictures. Changes are sent at once when online, and kept on the computer when not.
-- The server writes its database every 5 minutes (Settings) and when it closes, not at every change. If it is switched off abruptly, connected clients still have those minutes and give them back.
+- The server writes its database every 5 minutes (Settings) when somebody asks with *Save now*, and when it closes, not at every change. If it is switched off abruptly, connected clients still have those minutes and give them back.
 - After work apart, every field is merged on its own, and texts are merged paragraph by paragraph, then word by word. If two people changed the same thing, the version of the team stays visible, and **to settle** at the top shows both.
 - The connection is encrypted. The invitation holds the address, the fingerprint of the server and the key of the team: whoever has it can read and change everything. *Replace the invitation* locks out everybody who has the old one.
-- Update every computer of the team to the same version: an old one does not show what a new one can do, such as chapters.
+- Update every computer of the team to the same version: an old one does not show what a new one can do, such as characters and locations.
 - Clients must be able to reach the server: same network, VPN, or an open port (4790 unless you change it).
 
 The database is a folder:

@@ -40,12 +40,12 @@ export function Segments<T extends string>({ value, options, onChange, label, cl
 }
 
 /** Text that grows with its content. Keeps what is typed while somebody else's change comes in elsewhere. */
-export function Field({ value, onChange, placeholder, label, className, lines, onEnter, autoFocus, onBlur }: { value: string; onChange(v: string): void; placeholder?: string; label: string; className?: string; /** Enter makes a new line. */ lines?: boolean; onEnter?(): void; autoFocus?: boolean; onBlur?(): void }) {
+export function Field({ value, onChange, placeholder, label, className, lines, onEnter, autoFocus, onBlur, name }: { value: string; onChange(v: string): void; placeholder?: string; label: string; className?: string; /** Holds a name: no spell check. */ name?: boolean; /** Enter makes a new line. */ lines?: boolean; onEnter?(): void; autoFocus?: boolean; onBlur?(): void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (autoFocus) ref.current!.focus(); }, [autoFocus]);
   // A controlled textarea loses the caret when the value comes back later than the key: set it by hand.
   useLayoutEffect(() => { const e = ref.current!; if (e.value !== value) { const at = e.selectionStart, mine = document.activeElement === e; e.value = value; if (mine) e.setSelectionRange(at, at); } }, [value]);
-  return <textarea ref={ref} rows={1} defaultValue={value} className={cx('field', className)} aria-label={label} placeholder={placeholder ?? label} onBlur={onBlur}
+  return <textarea ref={ref} rows={1} spellCheck={!name} defaultValue={value} className={cx('field', className)} aria-label={label} placeholder={placeholder ?? label} onBlur={onBlur}
     onChange={(e) => onChange(lines ? e.target.value : e.target.value.replace(/\s*\n\s*/g, ' '))} onKeyDown={(e) => { if (e.key === 'Enter' && !lines && !e.nativeEvent.isComposing) { e.preventDefault(); if (onEnter) onEnter(); else e.currentTarget.blur(); } if (e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); } }} />;
 }
 
@@ -66,3 +66,5 @@ export const Face = ({ name, color, title }: { name: string; color: string; titl
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [['day', 864e5], ['hour', 36e5], ['minute', 6e4]], rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 export function ago(t: number) { const d = t - Date.now(); if (d < -6048e5) return new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }); for (const [u, n] of units) if (-d >= n) return rtf.format(Math.round(d / n), u); return 'just now'; }
+/** Draws again from time to time, for what says how long ago. */
+export function useClock() { const [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 15e3); return () => clearInterval(t); }, []); }

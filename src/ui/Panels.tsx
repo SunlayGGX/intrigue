@@ -1,17 +1,17 @@
 // Search, settings, conflicts, deleted pages, tentpoles, and the first minutes with the app.
 import { COLORS } from '../core/bridge.ts';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookMarked, Check, Copy, CornerDownRight, FileText, FolderOpen, Image, Layers, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, type LucideIcon } from 'lucide-react';
+import { BookMarked, Check, Copy, CornerDownRight, FileText, FolderOpen, Hourglass, Image, Layers, Lightbulb, MapPin, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react';
 import type { Json } from '../core/merge.ts';
 import { PAGES, STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data } from '../core/model.ts';
 import { search, type Hit, type HitKind } from '../core/search.ts';
-import { Dialog, Field, IconButton, Item, Menu, Segments, ago, cx } from './bits.tsx';
+import { Dialog, Field, IconButton, Item, Menu, Segments, ago, cx, useClock } from './bits.tsx';
 import { titleOf } from './Outline.tsx';
 import { Prose, whenLabel } from './Prose.tsx';
-import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi } from './store.ts';
+import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi, saveNow } from './store.ts';
 
 const close = () => go({ panel: '' });
-const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare] };
+const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], context: ['Before the story', Hourglass], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], character: ['Character', User], location: ['Location', MapPin], side: ['Side note', Lightbulb], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare] };
 const Marked = ({ text, marks }: { text: string; marks: [number, number][] }) => { const out: ReactNode[] = []; let at = 0; for (const [a, b] of marks) { if (a < at) continue; out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>); at = b; } return <>{out}{text.slice(at)}</>; };
 
 export function SearchPanel() {
@@ -20,7 +20,7 @@ export function SearchPanel() {
   const open = (h: Hit) => { const comment = h.kind === 'comment', pin = h.kind === 'picture'; go({ panel: pin ? 'board' : '', story: h.story, page: h.page, view: 'page', focus: comment || pin ? h.id : '', ...(comment ? { side: true, tab: 'comments' as const } : h.kind === 'note' ? { side: true, tab: 'notes' as const } : {}) }); };
   useEffect(() => setAt(0), [q, kind]);
   useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [at]);
-  return <Dialog bare title="Search" className="search" onClose={close}><label className="search-box"><Glass size={18} /><input autoFocus value={q} placeholder="Scenes, words, notes, comments, tags…" aria-label="Search" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1)); else if (e.key === 'ArrowUp') setAt((n) => Math.max(0, n - 1)); else if (e.key === 'Enter' && hits[at]) open(hits[at]); else return; e.preventDefault(); }} /></label>
+  return <Dialog bare title="Search" className="search" onClose={close}><label className="search-box"><Glass size={18} /><input autoFocus value={q} placeholder="Scenes, characters, locations, words, comments…" aria-label="Search" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1)); else if (e.key === 'ArrowUp') setAt((n) => Math.max(0, n - 1)); else if (e.key === 'Enter' && hits[at]) open(hits[at]); else return; e.preventDefault(); }} /></label>
     {kinds.length > 1 && <div className="kinds"><button className={cx('tag', !kind && 'on')} onClick={() => setKind('')}>All {all.length}</button>{kinds.map((k) => <button key={k} className={cx('tag', kind === k && 'on')} onClick={() => setKind(kind === k ? '' : k)}>{KIND[k][0]} {all.filter((h) => h.kind === k).length}</button>)}</div>}
     <div className="hits" ref={list}>{hits.map((h, i) => { const [name, I] = KIND[h.kind]; return <button key={`${h.kind}${h.id}`} className={cx(i === at && 'on')} onClick={() => open(h)} onMouseMove={() => setAt(i)}><I size={16} strokeWidth={1.7} /><span><b>{h.title}</b><small><Marked text={h.line} marks={h.marks} /></small></span><em>{name}{many && h.story !== u.story && `, ${d.stories.get(h.story)?.title}`}</em></button>; })}
       {q.trim() && !hits.length && <p className="empty">Nothing has all of these words. Try fewer of them.</p>}</div></Dialog>;
@@ -34,6 +34,17 @@ function You() {
 const attempt = (f: () => Promise<unknown>) => f().catch((e: Error) => toast(e.message, true));
 export const stateText = (n: ReturnType<typeof useCell<typeof net.value>>) => n.role === 'server' ? (n.state === 'online' ? (n.server!.people ? `Serving ${n.server!.people} ${n.server!.people === 1 ? 'teammate' : 'teammates'}` : 'Serving, nobody else is connected') : 'Not serving') : { none: 'On this computer only', connecting: 'Connecting…', online: n.files ? `Online, ${n.files} ${n.files === 1 ? 'file' : 'files'} to copy` : 'Online, everything is shared', offline: 'Offline, your work is safe here' }[n.state];
 
+/** The connection at a glance, when everything was last saved and shared, and a button to do it now. */
+export function Status() {
+  const n = useCell(net), l = n.link?.joined ? n.link : undefined, when = (t: number) => (t ? ago(t) : 'not yet'); useClock();
+  const word = n.role === 'server' ? (n.state === 'online' ? 'Serving' : 'Not serving') : n.state === 'none' ? 'Local' : n.state === 'online' ? (n.files ? `${n.files} to copy` : 'Online') : n.state === 'offline' ? 'Offline' : 'Connecting';
+  const [did, at] = !l ? ['saved', n.savedAt] : n.state === 'online' ? ['saved', l.savedAt] : ['synced', l.syncedAt];
+  return <Menu align="end" className={cx('net', n.state, n.problem && 'problem')} label={stateText(n)} title={[stateText(n), n.problem].filter(Boolean).join('. ')} button={<><i className="dot" />{word}{at > 0 && <small>{did} {ago(at)}</small>}</>}>
+    <div className="status"><p className={cx('state', n.state)}><i className="dot" />{stateText(n)}{n.problem && <small>{n.problem}</small>}</p>
+      <dl>{l && <><dt>Synced with the server</dt><dd>{when(l.syncedAt)}</dd><dt>Saved by the server</dt><dd>{when(l.savedAt)}</dd></>}<dt>{n.role === 'server' ? 'Database saved' : 'Saved on this computer'}</dt><dd>{when(n.savedAt)}</dd></dl>
+      <div className="line"><button type="button" className="btn main" onClick={() => void saveNow()}><Save size={16} />Save now</button><button type="button" className="btn quiet" onClick={(e) => { (e.currentTarget.closest('[popover]') as HTMLElement).hidePopover(); go({ panel: 'settings' }); }}>Settings</button><kbd>Ctrl S</kbd></div></div></Menu>;
+}
+
 function ServerSettings() {
   const n = useCell(net), s = n.server!, [port, setPort] = useState(String(s.port)), [copied, setCopied] = useState(false), chosen = s.adapters.find((a) => a.name === s.adapter);
   const save = () => { if (Number(port) !== s.port) void bridge.server({ port: Number(port) }).catch((e: Error) => { toast(e.message, true); setPort(String(s.port)); }); };
@@ -44,7 +55,7 @@ function ServerSettings() {
     <section><h3>Invite your team</h3><p className="hint">Each teammate pastes this line in Intrigue on their computer. It opens your stories: send it privately.</p><div className="invite"><code>{s.invite}</code><button className="btn main" onClick={() => { void navigator.clipboard.writeText(s.invite); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? 'Copied' : 'Copy'}</button></div>
       <Menu className="btn quiet" button={<><RefreshCw size={16} />Replace the invitation</>} label="Replace the invitation"><p className="hint pad">Everybody is disconnected and needs the new line to come back.</p><Item danger onClick={() => attempt(() => bridge.newKey())}>Replace it</Item></Menu></section>
     <section><h3>Database</h3><p className="hint path">{s.folder}</p><div className="form"><label>Save every<span className="unit"><input type="number" min={1} max={120} defaultValue={s.every} onBlur={(e) => attempt(() => bridge.server({ every: Number(e.target.value) || 5 }))} />minutes</span></label></div>
-      <div className="line"><button className="btn" disabled={!s.unsaved} onClick={() => attempt(() => bridge.saveNow())}><Save size={16} />{s.unsaved ? 'Save now' : 'Saved'}</button><button className="btn quiet" onClick={() => void bridge.openFolder()}><FolderOpen size={16} />Open the folder</button>{s.savedAt > 0 && <small>Last save {ago(s.savedAt)}</small>}</div>
+      <div className="line"><button className="btn" onClick={() => void saveNow()}><Save size={16} />Save now</button><button className="btn quiet" onClick={() => void bridge.openFolder()}><FolderOpen size={16} />Open the folder</button>{n.savedAt > 0 && <small>Last save {ago(n.savedAt)}</small>}</div>
       <label className="check"><input type="checkbox" checked={s.atLogin} onChange={(e) => attempt(() => bridge.server({ atLogin: e.target.checked }))} />Start serving when Windows starts</label></section></>;
 }
 export function Join({ onDone }: { onDone?(): void }) {
@@ -72,15 +83,15 @@ function Updates() {
 }
 export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You />{n.role === 'server' ? <ServerSettings /> : <ClientSettings />}<Updates /></Dialog>; }
 
-const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'In it', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Answer', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place' };
-const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
-const say = (d: Data, field: string, v: unknown): string => v === null || v === undefined || v === '' ? 'Empty' : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job'].includes(field) && WORDS[String(v)]) || String(v);
+const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place' };
+const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound', in: 'Here', last: 'Here, then leaves', out: 'Not here' };
+const say = (d: Data, field: string, v: unknown): string => field[0] === '@' ? WORDS[String(v)] ?? 'Nothing changes here' : v === null || v === undefined || v === '' ? 'Empty' : field === 'tutorial' ? (v ? 'With a tutorial' : 'Without a tutorial') : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job'].includes(field) && WORDS[String(v)]) || String(v);
 /** Only the blocks that differ, so that the eye finds the clash at once. */
 function differing(mine: Json, theirs: Json): [Json[], Json[]] { const a = mine.content ?? [], b = theirs.content ?? [], ka = new Set(a.map((x) => JSON.stringify(x))), kb = new Set(b.map((x) => JSON.stringify(x))); return [a.filter((x) => !kb.has(JSON.stringify(x))), b.filter((x) => !ka.has(JSON.stringify(x)))]; }
 function Clash({ c }: { c: Conflict }) {
   const d = useData(), row = d[c.table].get(c.row) as { on?: string; scene?: string; title?: string; kind?: string; name?: string; label?: string } | undefined, page = rowOf(d, row?.on ?? row?.scene ?? c.row), body = c.field === 'body', [mine, theirs] = body ? differing(c.mine as Json, c.theirs as Json) : [[], []];
   const side = (which: 'mine' | 'theirs', blocks: Json[]) => <div className="version"><h4>{which === 'mine' ? `${c.by}, while offline` : 'The team'}{which === 'theirs' && c.field !== 'gone' && <small>shown now</small>}</h4>{body ? (blocks.length ? <Prose blocks={blocks} data={d} /> : <p className="hint">Removed this part</p>) : <p>{c.field === 'gone' && !c[which] ? 'Keep it, there is new work in it' : say(d, c.field, c[which])}</p>}<button className="btn" onClick={() => decide(c, which)}>Use this one</button></div>;
-  return <article className="clash"><header><b>{page ? titleOf(page) : row?.name ?? row?.label ?? 'Untitled'}</b><span>{FIELDS[c.field] ?? c.field}</span><small>{ago(c.at)}</small></header><div>{side('mine', mine)}{side('theirs', theirs)}</div></article>;
+  return <article className="clash"><header><b>{page ? titleOf(page) : row?.name ?? row?.label ?? 'Untitled'}</b><span>{c.field[0] === '@' ? d.sheets.get(c.field.slice(1))?.title || 'Unnamed' : FIELDS[c.field] ?? c.field}</span><small>{ago(c.at)}</small></header><div>{side('mine', mine)}{side('theirs', theirs)}</div></article>;
 }
 export function Conflicts() {
   const d = useData(), u = useUi(), list = conflictsOf(d, u.story);
@@ -89,7 +100,7 @@ export function Conflicts() {
 
 export function Trash() {
   const d = useData(), u = useUi(), gone = PAGES.flatMap((t) => [...d[t].values()].filter((x) => x.gone && (t === 'stories' || x.story === u.story)).map((x) => ({ t, x }))).sort((a, b) => b.x.gone! - a.x.gone!);
-  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{{ stories: 'Story', chapters: 'Chapter with everything in it', sections: 'Section with its scenes', scenes: 'Scene' }[t]}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { restore(x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
+  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{{ stories: 'Story', chapters: d.chapters.get(x.id)?.before ? 'Before the story' : 'Chapter with everything in it', sections: 'Section with its scenes', scenes: 'Scene', sheets: { character: 'Character', location: 'Location', note: 'Side note' }[d.sheets.get(x.id)?.kind ?? 'note'] }[t]}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { restore(x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
 }
 
 export function Poles() {

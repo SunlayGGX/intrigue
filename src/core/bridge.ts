@@ -7,13 +7,16 @@ export interface Prefs {
   story?: string; view?: 'map' | 'rhythm' | 'page'; page?: string; side?: boolean; outline?: boolean;
   /** Chapters and sections closed in the outline. */
   folded?: string[];
+  /** Characters, locations and side notes opened in the list, and the height of that list. */
+  open?: string[]; shelves?: number;
   /** Notes to show while reading. */
   job?: 'all' | 'art' | 'level' | 'sound'; short?: boolean;
 }
 export interface Net {
   role: 'server' | 'client'; state: 'none' | 'connecting' | 'online' | 'offline'; problem: string; files: number;
-  server?: { port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; savedAt: number; unsaved: boolean; people: number; atLogin: boolean };
-  link?: { host: string; port: number; joined: boolean };
+  /** The database on this computer: when it was last written, and whether something changed since. */ savedAt: number; unsaved: boolean;
+  server?: { port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; people: number; atLogin: boolean };
+  link?: { host: string; port: number; joined: boolean; /** When the server last had everything from here, and when it last wrote its database. */ syncedAt: number; savedAt: number };
 }
 export interface Start { doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; net: Net }
 export interface Bridge {
@@ -22,7 +25,9 @@ export interface Bridge {
   /** Keeps a dropped or pasted file; answers its name in the media folder. */
   addFile(f: File): Promise<{ file: string; kind: 'image' | 'video' }>;
   server(p: { port?: number; adapter?: string; every?: number; atLogin?: boolean }): Promise<void>;
-  saveNow(): Promise<void>; newKey(): Promise<void>; openFolder(): Promise<void>;
+  /** Writes the database here, and on the server if it is connected. Answers where. */
+  saveNow(): Promise<'server' | 'here'>;
+  newKey(): Promise<void>; openFolder(): Promise<void>;
   /** An invitation, or a new address for the server already joined. `fresh` starts from an empty copy. */
   join(p: { invite?: string; host?: string; port?: number; fresh?: boolean }): Promise<{ other?: boolean }>;
   leave(): Promise<void>;

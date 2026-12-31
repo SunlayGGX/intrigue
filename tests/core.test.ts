@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
+import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { around, bodyOf, chapterNumber, chaptersOf, conflictsOf, createStory, insert, isLive, newScene, ordAt, patch, readAll, scenesOf, sectionsOf, type Scene } from '../src/core/model.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, conflictsOf, contextOf, createStory, insert, isLive, linkTo, newScene, ordAt, patch, readAll, scenesOf, sectionsOf, type Move, type Scene } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
+import { called, finder } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
-import { fold, plainText, screens } from '../src/core/text.ts';
+import { fold, plainText, screens, speakers } from '../src/core/text.ts';
 
 const me = { name: 'Ana', color: '#000000' };
 const p = (text: string): Json => ({ type: 'paragraph', attrs: { textAlign: null }, content: text ? [{ type: 'text', text }] : undefined });
@@ -153,4 +155,74 @@ test('search ignores accents, word order and deleted pages', () => {
 test('a long text is cut into short screens, headings stay with their text', () => {
   const long = Array(50).fill('word').join(' '), s = screens({ type: 'doc', content: [p(long), { type: 'heading', content: [{ type: 'text', text: 'H' }] }, p(long), p(''), { type: 'picture', attrs: {} }, p('end')] });
   assert.deepEqual(s.map((x) => x.map((b) => b.type)), [['paragraph'], ['heading', 'paragraph'], ['picture'], ['paragraph']]);
+});
+
+test('what happened before the story comes first, without a number or sections', () => {
+  const f = cast(), was = insert(f.d, 'chapters', { story: f.story, before: true, title: 'The fall', hook: '', ord: 0 }); f.say(was, f.noor, 'in'); f.say(was, f.ilan, 'last'); const d = readAll(f.d);
+  assert.deepEqual(contextOf(d, f.story).map((c) => chapterNumber(d, c)), ['Before the story']); assert.deepEqual(chaptersOf(d, f.story).map((c) => chapterNumber(d, c)), ['Chapter 1', 'Chapter 2']);
+  assert.deepEqual([was, f.old, f.a].map(f.at), ['Noor,Ilan', 'Noor', 'Noor'], 'who is in it is there when the story starts'); assert.ok(!structure(d, f.story).gaps.some((g) => g.text.includes('The fall')));
+  assert.deepEqual(search(d, 'fall', () => '', f.story).map((h) => h.kind), ['context']);
+});
+
+/** Who is in each scene, as "a: Noor", with what the page depends on. */
+function cast() {
+  const f = chaptered(), sheet = (kind: 'character' | 'location', title: string, ord: number) => insert(f.d, 'sheets', { story: f.story, kind, title, hook: '', ord, tint: 0 });
+  const noor = sheet('character', 'Noor', 1), ilan = sheet('character', 'Ilan', 2), dock = sheet('location', 'Dock', 3);
+  const say = (page: string, who: string, to: Move | undefined) => patch(f.d, (['chapters', 'sections', 'scenes'] as const).find((t) => readAll(f.d)[t].has(page))!, page, { [linkTo(who)]: to });
+  const at = (id: string) => castAt(readAll(f.d), id).map((x) => `${x.here ? '' : 'no '}${x.who.title}${x.when ? ` if ${x.when.map((o) => readAll(f.d).options.get(o)!.label).join('/') || '?'}` : ''}`).join();
+  return { ...f, noor, ilan, dock, say, at };
+}
+
+test('characters stay from page to page until somebody says that they leave', () => {
+  const f = cast(); f.say(f.one, f.noor, 'in'); f.say(f.b, f.ilan, 'in'); f.say(f.e, f.ilan, 'out');
+  assert.deepEqual([f.one, f.section, f.a, f.b, f.side, f.e, f.two, f.last].map(f.at), ['Noor', 'Noor', 'Noor', 'Noor,Ilan', 'Noor,Ilan', 'Noor,no Ilan', 'Noor', 'Noor']); assert.equal(f.at(f.old), '', 'before the first chapter');
+  f.say(f.e, f.ilan, undefined); f.say(f.b, f.ilan, 'last'); assert.deepEqual([f.b, f.e].map(f.at), ['Noor,Ilan', 'Noor'], 'only in one scene');
+  f.say(f.one, f.noor, 'last'); assert.deepEqual([f.e, f.last].map(f.at), ['Noor', ''], 'leaves with the chapter');
+});
+
+test('who is there follows the answers of the player', () => {
+  const f = cast(); f.say(f.c1, f.ilan, 'in');
+  assert.deepEqual([f.b, f.c1, f.c2, f.e, f.good, f.bad].map(f.at), ['', 'Ilan', '', 'Ilan if Spare', 'Ilan', '']);
+  f.say(f.c2, f.ilan, 'in'); assert.equal(f.at(f.e), 'Ilan', 'joins either way');
+  f.say(f.c2, f.ilan, undefined); patch(f.d, 'scenes', f.c1, { cut: 'cut' }); assert.deepEqual([f.c1, f.e].map(f.at), ['Ilan', ''], 'a cut scene changes nothing after it');
+  patch(f.d, 'scenes', f.c1, { cut: 'keep' }); f.say(f.good, f.noor, 'in'); assert.equal(f.at(f.bad), '', 'nothing goes on after an ending');
+  // A second choice, behind the first one: it takes both.
+  const x = f.add('x', 6.5, { onlyIf: [f.yes] }), far = insert(f.d, 'options', { story: f.story, scene: x, label: 'Far', effect: '', ord: 1 }); insert(f.d, 'options', { story: f.story, scene: x, label: 'Near', effect: '', ord: 2 });
+  f.say(f.c1, f.ilan, undefined); f.say(f.add('y', 6.6, { onlyIf: [far] }), f.ilan, 'in'); assert.equal(f.at(f.add('z', 6.7)), 'Ilan if Far');
+});
+
+test('a page says only what changes, and locations stay where they are', () => {
+  const f = cast(); f.say(f.one, f.noor, 'in'); const d = readAll(f.d);
+  assert.deepEqual([moveFor(d, f.b, f.noor, 'in'), moveFor(d, f.b, f.noor, 'out'), moveFor(d, f.b, f.ilan, 'in'), moveFor(d, f.b, f.ilan, 'out'), moveFor(d, f.one, f.noor, 'out')], [undefined, 'out', 'in', undefined, undefined]);
+  assert.deepEqual([moveFor(d, f.b, f.dock, 'in'), moveFor(d, f.b, f.dock, 'out')], ['in', undefined]);
+  f.say(f.b, f.dock, 'in'); const e = readAll(f.d); assert.deepEqual([f.b, f.c1, f.section].map((id) => placesOf(e, id).length), [1, 0, 0]);
+  assert.deepEqual(later(e, f.section).map((x) => [x.sheet.title, x.scene.id]), [['Dock', f.b]]); assert.ok(isThere(e, f.dock, f.b) && !isThere(e, f.dock, f.e) && isThere(e, f.noor, f.e));
+  insert(f.d, 'items', { story: f.story, on: f.dock, label: 'Save point', detail: 'under the lamp', ord: 1 });
+  assert.deepEqual(['dock', 'lamp save'].map((q) => search(readAll(f.d), q, () => '', f.story).map((h) => h.kind)), [['location'], ['location']]);
+});
+
+test('two people who add different characters to one scene apart do not clash', () => {
+  const f = cast(), base = copy(f.d), mine = copy(f.d), theirs = copy(f.d);
+  patch(mine, 'scenes', f.a, { [linkTo(f.noor)]: 'in' }); patch(theirs, 'scenes', f.a, { [linkTo(f.ilan)]: 'in' }); writeBody(schema, bodyOf(mine, 'sheets', f.noor)!, doc('A mechanic.'));
+  assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 0); assert.deepEqual(castAt(readAll(mine), f.a).map((x) => x.who.title), ['Noor', 'Ilan']);
+});
+
+test('the names in the dialogue of a text', () => {
+  const say = (who: string): Json => ({ type: 'speech', attrs: { who }, content: [{ type: 'text', text: 'Hm.' }] });
+  assert.deepEqual(speakers({ type: 'doc', content: [say('NOOR'), p('x'), { type: 'variant', attrs: { when: [] }, content: [say('ILAN'), say('NOOR')] }] }), ['NOOR', 'ILAN']);
+});
+
+test('names in a text: pseudonyms, parts of a name, capitals, accents, and no guess between two people', () => {
+  const f = chaptered(), sheet = (kind: 'character' | 'location', title: string, ord: number, aka?: string[]) => insert(f.d, 'sheets', { story: f.story, kind, title, hook: '', ord, tint: 0, aka });
+  const mira = sheet('character', 'Captain Mira Valen', 1, ['Ghost', "L'Ombre", 'the red fox']), jose = sheet('character', 'José Valen (radio)', 2), hope = sheet('character', 'Hope', 3), old = sheet('character', 'Old Tom', 4), pier = sheet('location', 'Pier', 5), low = sheet('location', 'Lower pier', 6);
+  const d = readAll(f.d), find = finder(d, f.story), in_ = (t: string) => find(t).map((x) => [t.slice(x.from, x.to), x.sheet]);
+  assert.deepEqual(in_('Mira, or Ghost, waits. L’Ombre? The Red Fox!'), [['Mira', mira], ['Ghost', mira], ['L’Ombre', mira], ['The Red Fox', mira]]);
+  assert.deepEqual(in_('JOSE meets José’s friend, and Valen.'), [['JOSE', jose], ['José', jose]], 'two people are called Valen');
+  assert.deepEqual(in_('They hope that Hope comes. A ghost, a miracle, Miranda.'), [['Hope', hope]]);
+  assert.deepEqual(in_('Old boats at the lower pier, and Tom on a pier.'), [['lower pier', low], ['Tom', old], ['pier', pier]]);
+  assert.deepEqual(finder(d, f.story, mira)('Mira and Hope').map((x) => x.sheet), [hope], 'a page does not point at itself');
+  assert.equal(called(d, f.story, 'character', 'GHOST'), mira); assert.equal(called(d, f.story, 'character', 'Mirage'), undefined);
+  assert.equal(search(d, 'ghost', () => '', f.story)[0].id, mira);
+  insert(f.d, 'items', { story: f.story, on: f.a, label: 'Row a boat', detail: '', ord: 1, tutorial: true }); assert.deepEqual(search(readAll(f.d), 'tutorial', () => '', f.story).map((x) => x.id), [f.a], 'every scene with a tutorial');
+  assert.deepEqual(finder(readAll(new Y.Doc()), 'x')('Anything'), []);
 });

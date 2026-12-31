@@ -1,22 +1,23 @@
 // The tree of chapters, sections and scenes, on the left. Drag to reorder, close what is not needed now, right-click for more.
-import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDashed, Flag, MessageSquare, Plus, Scissors, Split, Tent, Trash2 } from 'lucide-react';
-import { around, chapterNumber, chaptersOf, commentsOn, optionsOf, scenesIn, scenesOf, sectionsIn, sectionsOf, type Chapter, type Data, type Scene, type Section } from '../core/model.ts';
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDashed, Flag, Hourglass, MessageSquare, Plus, Scissors, Split, Tent, Trash2 } from 'lucide-react';
+import { around, chapterNumber, chaptersOf, commentsOn, contextOf, optionsOf, scenesIn, scenesOf, sectionsIn, sectionsOf, type Chapter, type Data, type Scene, type Section, type Sheet } from '../core/model.ts';
 import { many } from '../core/text.ts';
 import { IconButton, cx } from './bits.tsx';
 import { menuFor } from './PageMenu.tsx';
-import { addChapter, addScene, addSection, go, moveChapter, moveScene, moveSection, newsOf, people, prefs, setPrefs, useCell, useData, useUi } from './store.ts';
+import { Shelves } from './Shelves.tsx';
+import { addChapter, addContext, addScene, addSection, go, keep, moveChapter, moveScene, moveSection, moveSheet, newsOf, people, prefs, setPrefs, useCell, useData, useUi } from './store.ts';
 
 /** How a scene weighs in the story, in one glyph: on the thread, beside it, or missing. */
 export const Bead = ({ scene: s }: { scene: Scene }) => s.kind === 'gap' ? <CircleDashed size={13} className="bead gap" /> : s.kind === 'ending' ? <Flag size={13} className="bead end" fill="currentColor" /> : <span className={cx('bead', s.need === 'optional' && 'hollow', s.cut === 'cut' && 'out')} />;
 export const titleOf = (s: { title: string; kind?: string }) => s.title || (s.kind === 'gap' ? 'Something is missing' : 'Untitled');
 export const chapterName = (d: Data, c: Chapter) => (c.title ? `${chapterNumber(d, c)}: ${c.title}` : chapterNumber(d, c));
 
-type Drag = { kind: 'scene' | 'section' | 'chapter'; id: string };
+type Drag = { kind: 'scene' | 'section' | 'chapter' | Sheet['kind']; id: string };
 export function Outline() {
   const d = useData(), u = useUi(), p = useCell(prefs), here = useCell(people), list = useRef<HTMLDivElement>(null), [drag, setDrag] = useState<Drag | null>(null), [over, setOver] = useState('');
-  const story = d.stories.get(u.story), chapters = chaptersOf(d, u.story), folded = new Set(p.folded), all = [...chapters, ...sectionsOf(d, u.story)].map((x) => x.id), closed = all.length > 0 && all.every((id) => folded.has(id)), above = around(d, u.page).map((x) => x.id);
-  const fold = (ids: string[], on: boolean) => setPrefs({ folded: [...(prefs.value.folded ?? []).filter((x) => !ids.includes(x)), ...(on ? ids : [])] });
+  const story = d.stories.get(u.story), before = contextOf(d, u.story), chapters = chaptersOf(d, u.story), folded = new Set(p.folded), all = [...chapters, ...sectionsOf(d, u.story)].map((x) => x.id), closed = all.length > 0 && all.every((id) => folded.has(id)), above = around(d, u.page).map((x) => x.id);
+  const fold = (ids: string[], on: boolean) => keep('folded', ids, on);
   // A page picked elsewhere is never hidden: what it is in opens, and the list goes to it.
   useEffect(() => {
     if (above.some((id) => folded.has(id))) fold(above, false);
@@ -56,10 +57,18 @@ export function Outline() {
       })}</div>}
     </section>;
   };
+  /** Gives the list of characters, locations and notes more or less room. */
+  const tall = (px: number) => setPrefs({ shelves: Math.round(Math.max(96, Math.min(innerHeight * 0.7, px)) ) }), split = (e: PointerEvent<HTMLElement>) => {
+    const from = e.clientY + (e.currentTarget.nextElementSibling as HTMLElement).offsetHeight, pull = (m: globalThis.PointerEvent) => tall(from - m.clientY), up = () => { removeEventListener('pointermove', pull); removeEventListener('pointerup', up); };
+    e.preventDefault(); addEventListener('pointermove', pull); addEventListener('pointerup', up);
+  };
   if (!story) return null;
   return <nav className="outline" aria-label="Outline">
     <div className={cx('row head story', u.page === story.id && 'on')}><button className="name" onClick={() => go({ page: story.id, view: 'page' })}><span>{story.title || 'Untitled story'}</span></button><IconButton icon={closed ? ChevronsUpDown : ChevronsDownUp} size={15} label={closed ? 'Expand all' : 'Collapse all'} onClick={() => fold(all, !closed)} /></div>
-    <div className="outline-list" ref={list}>{sectionsIn(d, u.story).map((s, i) => section(s, i))}{chapters.map((c, n) => {
+    <div className="outline-list" ref={list}>
+      {before.map((c) => <button key={c.id} className={cx('row before', u.page === c.id && 'on')} title={chapterName(d, c)} {...open(c.id)} onContextMenu={menuFor(c.id)}><Hourglass size={15} /><span>{c.title || chapterNumber(d, c)}</span>{newsOf(p, c) && <small><b className="news" title="New to you, or changed since you read it" /></small>}</button>)}
+      {!before.length && <button className="row before faint" title="What happened before the first scene, for people who are new to it" onClick={() => go({ page: addContext(u.story), view: 'page' })}><Hourglass size={15} /><span>Before the story…</span></button>}
+      {sectionsIn(d, u.story).map((s, i) => section(s, i))}{chapters.map((c, n) => {
       const { shut, chevron, className, ...row } = head(c, chapterName(d, c));
       return <div key={c.id}>
         <div {...row} className={cx(className, 'chapter')} {...grab({ kind: 'chapter', id: c.id })} {...zone('chapter', c.id, (after) => moveChapter(drag!.id, n + (after ? 1 : 0)))} {...into('section', c.id, () => moveSection(drag!.id, c.id, 0))}>
@@ -70,5 +79,7 @@ export function Outline() {
       </div>;
     })}</div>
     <footer><button className="btn quiet" onClick={() => go({ page: addChapter(u.story) })}><Plus size={16} />Chapter</button><button className="btn quiet" onClick={() => go({ page: addSection(u.story) })}><Plus size={16} />Section</button><span className="grow" /><IconButton icon={Trash2} size={16} label="Deleted pages" onClick={() => go({ panel: 'trash' })} /></footer>
+    <div className="split" role="separator" aria-orientation="horizontal" aria-label="Room for characters, locations and side notes" title="Drag to resize, double-click to reset" tabIndex={0} onPointerDown={split} onDoubleClick={() => setPrefs({ shelves: undefined })} onKeyDown={(e) => { const n = { ArrowUp: 24, ArrowDown: -24 }[e.key]; if (n) { e.preventDefault(); tall((e.currentTarget.nextElementSibling as HTMLElement).offsetHeight + n); } }} />
+    <div className={cx('shelves', !!p.shelves && 'sized')} style={{ height: p.shelves }}><Shelves page={u.page} row={(s, i) => ({ ...grab({ kind: s.kind, id: s.id }), ...zone(s.kind, s.id, (after) => moveSheet(drag!.id, i + (after ? 1 : 0))), className: mark(s.id) })} /></div>
   </nav>;
 }

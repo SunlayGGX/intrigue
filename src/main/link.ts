@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 import { mergeApart } from '../core/merge.ts';
 import { pinned, type Address } from './cert.ts';
 import { mediaIn, type Media } from './media.ts';
-import { ACK, AWARE, FILE, FULL, UPDATE, VERSION, bytes, pack } from './wire.ts';
+import { ACK, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
 
 export type LinkState = 'none' | 'connecting' | 'online' | 'offline';
 export interface LinkEvents { state(): void; aware(u: Uint8Array): void; file(f: string): void; conflicts(n: number): void }
@@ -18,6 +18,8 @@ export class Link {
   state: LinkState = 'none'; problem = ''; /** Files still to send or fetch. */ files = 0;
   /** What the server is known to have. Its difference with `doc` is the work done offline. */
   base: Y.Doc;
+  /** When the server last had everything from here, and when it last wrote its database: by the clock of this computer. */
+  syncedAt = 0; savedAt = 0; private asked: ((bad?: string) => void)[] = [];
   private ws: WebSocket | null = null; private to: Address | null = null; private unsure: Uint8Array[] = []; private wait = 1e3;
   private timers: { retry?: NodeJS.Timeout; files?: NodeJS.Timeout; quiet?: NodeJS.Timeout } = {};
   private coming = new Map<string, Promise<void>>(); private busy = false; private again = false;
@@ -34,11 +36,21 @@ export class Link {
 
   connect(to: Address) { this.close(); this.to = to; this.wait = 1e3; this.open(); }
   close() { this.to = null; clearTimeout(this.timers.retry); this.drop(); this.set('none'); }
-  private drop() { const w = this.ws; this.ws = null; this.unsure = []; this.files = 0; clearTimeout(this.timers.quiet); clearTimeout(this.timers.files); w?.removeAllListeners(); w?.on('error', () => {}); w?.terminate(); }
+  private drop() { const w = this.ws; this.ws = null; this.unsure = []; this.files = 0; this.asked.splice(0).forEach((f) => f('The connection to the server was lost. Your work is safe on this computer.')); clearTimeout(this.timers.quiet); clearTimeout(this.timers.files); w?.removeAllListeners(); w?.on('error', () => {}); w?.terminate(); }
   private lost(why: string) {
     this.drop(); if (!this.to) return;
     this.set('offline', why);
     clearTimeout(this.timers.retry); this.timers.retry = setTimeout(() => this.open(), this.wait); this.wait = Math.min(this.wait * 1.7, 20e3);
+  }
+  /** Nothing is on its way. Said at most every five seconds, not at each letter. */
+  private inStep() { if (this.state !== 'online' || this.unsure.length) return; const old = Date.now() - this.syncedAt > 5e3; this.syncedAt = Date.now(); if (old) this.on.state(); }
+  /** Asks the server to write its database, with everything sent from here so far. */
+  save(): Promise<void> {
+    return new Promise((ok, fail) => {
+      const late = setTimeout(() => done('The server did not confirm that it saved. It may run an older version of Intrigue.'), 10e3);
+      const done = (bad?: string) => { clearTimeout(late); this.asked = this.asked.filter((f) => f !== done); if (bad) fail(new Error(bad)); else ok(); };
+      this.asked.push(done); this.ws!.send(pack(SAVE));
+    });
   }
   private open() {
     const to = this.to!;
@@ -47,7 +59,7 @@ export class Link {
     let why = '';
     // The server says hello every 20 seconds; silence means that the network is gone.
     const heard = () => { clearTimeout(this.timers.quiet); this.timers.quiet = setTimeout(() => this.lost('The server stopped answering.'), 50e3); };
-    ws.on('ping', heard);
+    ws.on('ping', () => { heard(); this.inStep(); });
     ws.on('unexpected-response', (_q, r) => { why = r.statusCode === 401 ? 'The server refused this invitation. Ask for a new one.' : r.statusCode === 426 ? 'The server runs another version of Intrigue. Update both.' : `The server answered ${r.statusCode}.`; this.lost(why); });
     ws.on('error', (e) => { why ||= explain(e, to.host); });
     ws.on('close', (code) => this.lost(why || (code === 4001 ? 'The invitation was replaced. Ask for a new one.' : 'The connection was lost.')));
@@ -56,9 +68,10 @@ export class Link {
       const m = bytes(raw), data = m.subarray(1);
       if (m[0] === FULL) this.meet(data);
       else if (m[0] === UPDATE) { Y.applyUpdate(this.base, data); Y.applyUpdate(this.doc, data, 'server'); }
-      else if (m[0] === ACK) { const u = this.unsure.shift(); if (u) Y.applyUpdate(this.base, u); }
+      else if (m[0] === ACK) { const u = this.unsure.shift(); if (u) Y.applyUpdate(this.base, u); this.inStep(); }
       else if (m[0] === AWARE) this.on.aware(data);
       else if (m[0] === FILE) this.filesSoon();
+      else if (m[0] === SAVE) { const x = JSON.parse(new TextDecoder().decode(data)) as { ago: number | null; yours?: boolean; bad?: string }; this.savedAt = x.ago === null ? 0 : Date.now() - x.ago; if (x.yours) this.asked[0]?.(x.bad && `The server could not save: ${x.bad}`); this.on.state(); }
     });
   }
   // shortcut: the server sends everything at each connection; send differences once stories weigh tens of megabytes

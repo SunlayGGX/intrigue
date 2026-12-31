@@ -24,7 +24,7 @@ if (process.env.INTRIGUE_HOME) app.setPath('userData', path.resolve(process.env.
 app.setAppUserModelId('app.intrigue.desktop');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number }; link?: Address; /** The last server that got these stories. */ met?: string; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
+interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
 const home = app.getPath('userData'), settingsFile = path.join(home, 'settings.json'), dist = path.join(__dirname, '..', 'dist'), icon = path.join(__dirname, 'icon.ico');
 const saved = readSafe(settingsFile, (b) => JSON.parse(b.toString()) as Partial<Settings>) ?? {};
 const settings: Settings = { ...saved, prefs: { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], theme: 'system', seen: {}, ...saved.prefs }, server: { port: 4790, adapter: '', every: 5, ...saved.server } };
@@ -43,10 +43,10 @@ let unsaved = false, savedAt = 0, problem = '', listening = false, timer: NodeJS
 const tell = (channel: string, x?: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, x); };
 
 // ---- Saving. A client saves its copy a second after a change; the server at the pace of its settings. ----
-function save() {
-  if (!unsaved) return;
+function save(asked = false) {
+  if (!unsaved && !asked) return;
   writeDoc(files.doc, doc); if (link) writeDoc(files.base, link.base);
-  unsaved = false; savedAt = Date.now(); if (isServer) tellNet();
+  unsaved = false; savedAt = Date.now(); host?.saved(savedAt); tellNet();
 }
 const trySave = () => { try { save(); if (problem.startsWith('Could not save')) { problem = ''; tellNet(); } } catch (e) { problem = `Could not save in ${folder}: ${(e as Error).message}`; tellNet(); } };
 function pace() { clearInterval(timer); if (isServer) timer = setInterval(trySave, settings.server.every * 60e3); }
@@ -54,9 +54,9 @@ function pace() { clearInterval(timer); if (isServer) timer = setInterval(trySav
 // ---- Network ----
 const adapters = () => Object.entries(os.networkInterfaces()).map(([name, l]) => ({ name, addresses: (l ?? []).filter((a) => !a.internal && !a.address.startsWith('fe80')).map((a) => a.address).sort((a, b) => Number(a.includes(':')) - Number(b.includes(':'))) })).filter((a) => a.addresses.length);
 function netNow(): Net {
-  if (!host || !identity) return { role: 'client', state: link!.state, problem: link!.problem || problem, files: link!.files, link: { host: settings.link?.host ?? '', port: settings.link?.port ?? 4790, joined: !!settings.link } };
+  if (!host || !identity) return { role: 'client', state: link!.state, problem: link!.problem || problem, files: link!.files, savedAt, unsaved, link: { syncedAt: link!.syncedAt, savedAt: link!.savedAt, host: settings.link?.host ?? '', port: settings.link?.port ?? 4790, joined: !!settings.link } };
   const s = settings.server, list = adapters(), ip = list.find((a) => a.name === s.adapter)?.addresses[0], at = !ip ? os.hostname() : ip.includes(':') ? `[${ip}]` : ip;
-  return { role: 'server', state: listening ? 'online' : 'offline', problem, files: 0, server: { ...s, adapters: list, computer: os.hostname(), invite: inviteOf({ host: at, port: s.port, key: identity.team, pin: certFingerprint(identity.cert) }), folder, savedAt, unsaved, people: host.count, atLogin: app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin } };
+  return { role: 'server', state: listening ? 'online' : 'offline', problem, files: 0, savedAt, unsaved, server: { ...s, adapters: list, computer: os.hostname(), invite: inviteOf({ host: at, port: s.port, key: identity.team, pin: certFingerprint(identity.cert) }), folder, people: host.count, atLogin: app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin } };
 }
 let soon: NodeJS.Timeout | undefined;
 function tellNet() { clearTimeout(soon); soon = setTimeout(() => tell('net', netNow()), 50); }
@@ -75,7 +75,7 @@ async function listen() {
 }
 
 function openCopy() {
-  media = new Media(path.join(folder, 'media')); doc = readDoc(files.doc);
+  media = new Media(path.join(folder, 'media')); doc = readDoc(files.doc); savedAt = fs.existsSync(files.doc) ? fs.statSync(files.doc).mtimeMs : 0;
   doc.on('update', (u: Uint8Array, origin: unknown) => {
     if (origin !== 'window') tell('update', u);
     if (!unsaved) { unsaved = true; if (isServer) tellNet(); else setTimeout(trySave, 1000); }
@@ -85,10 +85,11 @@ function openCopy() {
     if (!identity) { identity = { ...makeCertificate(), team: crypto.randomBytes(24).toString('base64url') }; writeSafe(files.identity, JSON.stringify(identity)); }
     host = new Host(doc, media, identity, (f) => tell('file', f));
     host.aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin !== 'window') tell('aware', encodeAwarenessUpdate(host!.aware, [...added, ...updated, ...removed])); tellNet(); });
-    savedAt = fs.existsSync(files.doc) ? fs.statSync(files.doc).mtimeMs : 0;
+    host.savedAt = savedAt; host.onSave = () => save(true);
     pace(); void listen();
   } else {
     link = new Link(doc, readDoc(files.base), media, schema, () => settings.prefs.name || os.userInfo().username, { state: tellNet, aware: (u) => tell('aware', u), file: (f) => tell('file', f), conflicts: (n) => tell('conflicts', n) });
+    link.syncedAt = settings.last?.synced ?? 0; link.savedAt = settings.last?.saved ?? 0;
     if (settings.link) link.connect(settings.link);
   }
 }
@@ -152,7 +153,7 @@ function openWindow() {
   win.on('closed', () => { win = null; if (!quitting) app.quit(); });
   void win.loadURL('app://intrigue/index.html');
 }
-function leave() { try { save(); keep(); } catch (e) { dialog.showErrorBox('Your last changes could not be saved', String((e as Error).message)); } }
+function leave() { try { save(); if (link) settings.last = { synced: link.syncedAt, saved: link.savedAt }; keep(); } catch (e) { dialog.showErrorBox('Your last changes could not be saved', String((e as Error).message)); } }
 
 if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) app.quit(); // the lock comes first: asking for it is what tells a running copy to quit
 else {
@@ -211,7 +212,7 @@ ipcMain.handle('server', async (_e, p: { port?: number; adapter?: string; every?
   Object.assign(s, { port: p.port ?? s.port, adapter: p.adapter ?? s.adapter, every: Math.min(120, Math.max(1, p.every ?? s.every)) }); keep(); pace();
   if (move) await listen(); else tellNet();
 });
-ipcMain.handle('save-now', () => { save(); });
+ipcMain.handle('save-now', async () => { save(true); if (link && link.state !== 'online') return 'here'; await link?.save(); return 'server'; });
 ipcMain.handle('new-key', () => { identity!.team = crypto.randomBytes(24).toString('base64url'); writeSafe(files.identity, JSON.stringify(identity)); host!.lock(identity!.team); tellNet(); });
 ipcMain.handle('open-folder', () => { fs.mkdirSync(folder, { recursive: true }); void shell.openPath(folder); });
 ipcMain.handle('join', (_e, p: { invite?: string; host?: string; port?: number; fresh?: boolean }) => {
@@ -219,6 +220,7 @@ ipcMain.handle('join', (_e, p: { invite?: string; host?: string; port?: number; 
   if (!to) throw new Error('This is not an invitation. Copy the whole line from the settings of the server.');
   // Another team's server: its people must not receive these stories without a decision.
   if (p.fresh === undefined && settings.met && settings.met !== to.pin && doc.getMap('stories').size) return { other: true };
+  if (settings.met !== to.pin) { delete settings.last; link!.syncedAt = link!.savedAt = 0; }
   settings.link = to; settings.met = to.pin; keep();
   if (p.fresh) {
     link!.close(); unsaved = true; save();

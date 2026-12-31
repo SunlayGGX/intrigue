@@ -1,7 +1,7 @@
 // A small story to look around in: a valley under the clouds, and the cable car that leaves it. Its pictures are painted here.
 import type { Json } from '../core/merge.ts';
 import { writeBody } from '../core/merge.ts';
-import { insert, newId, newScene, STRUCTURES, storiesOf, type Job, type Scene } from '../core/model.ts';
+import { PAGES, insert, linkTo, newId, newScene, patch, STRUCTURES, storiesOf, table, type Job, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { schema } from '../core/schema.ts';
 import { act, bodyFor, bridge, doc, me, now } from './store.ts';
 
@@ -35,6 +35,28 @@ async function paint(name: string, seed: number, l: Look, w = 1600, h = 900): Pr
   return new File([await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.88))], `${name}.jpg`, { type: 'image/jpeg' });
 }
 
+interface Face { back: [string, string]; skin: string; hair: string; coat: string; style: 'short' | 'bun' | 'hat'; scarf?: string; beard?: boolean; lamp?: string }
+/** A bust in flat shapes, lit from one side. */
+async function portrait(name: string, f: Face, w = 960, h = 1200): Promise<File> {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = w; c.height = h; const x = w / 2, y = h * 0.42, r = w * 0.17;
+  const back = g.createLinearGradient(0, 0, w, h); back.addColorStop(0, f.back[0]); back.addColorStop(1, f.back[1]); g.fillStyle = back; g.fillRect(0, 0, w, h);
+  if (f.lamp) { const l = g.createRadialGradient(w * 0.82, h * 0.2, 0, w * 0.82, h * 0.2, w * 0.75); l.addColorStop(0, f.lamp); l.addColorStop(1, `${f.lamp}00`); g.fillStyle = l; g.fillRect(0, 0, w, h); }
+  const blob = (color: string, draw: () => void) => { g.fillStyle = color; g.beginPath(); draw(); g.fill(); }, oval = (color: string, a: number, b: number, rx: number, ry: number) => blob(color, () => g.ellipse(a, b, rx, ry, 0, 0, 7));
+  if (f.style === 'bun') { oval(f.hair, x, y - r * 1.62, r * 0.52, r * 0.48); oval(f.hair, x, y - r * 0.2, r * 1.2, r * 1.32); } else oval(f.hair, x, y - r * 0.3, r * 1.12, r * 1.2);
+  blob(f.coat, () => { g.moveTo(x - r * 2.6, h); g.quadraticCurveTo(x - r * 2.5, y + r * 2.1, x - r * 0.6, y + r * 1.7); g.lineTo(x + r * 0.6, y + r * 1.7); g.quadraticCurveTo(x + r * 2.5, y + r * 2.1, x + r * 2.6, h); });
+  blob(mix(f.skin, '#000000', 0.2), () => g.roundRect(x - r * 0.42, y + r * 0.7, r * 0.84, r * 1.35, r * 0.3)); oval(f.skin, x, y + r * 0.08, r * 0.94, r * 1.2);
+  g.save(); g.beginPath(); g.ellipse(x, y + r * 0.08, r * 0.94, r * 1.2, 0, 0, 7); g.clip(); g.fillStyle = 'rgba(0,0,0,.13)'; g.fillRect(x - r * 1.2, y - r * 1.5, r * 0.85, r * 3); if (f.beard) oval(f.hair, x, y + r * 1.02, r * 0.9, r * 0.66); g.restore();
+  blob(f.hair, () => { g.moveTo(x - r * 1.02, y - r * 0.1); g.quadraticCurveTo(x - r * 0.95, y - r * 1.4, x + r * 0.1, y - r * 1.32); g.quadraticCurveTo(x + r * 1.1, y - r * 1.25, x + r * 1.02, y - r * 0.1); g.quadraticCurveTo(x + r * 0.75, y - r * 0.82, x - r * 0.15, y - r * 0.78); g.quadraticCurveTo(x - r * 0.8, y - r * 0.72, x - r * 1.02, y - r * 0.1); });
+  if (f.style === 'hat') { oval(f.coat, x, y - r * 0.78, r * 1.6, r * 0.24); blob(f.coat, () => g.roundRect(x - r * 0.98, y - r * 1.72, r * 1.96, r * 0.96, [r * 0.6, r * 0.6, 0, 0])); }
+  for (const s of [-1, 1]) { oval('#241c22', x + s * r * 0.38, y + r * 0.02, r * 0.085, r * 0.1); g.strokeStyle = f.hair; g.lineWidth = r * 0.09; g.lineCap = 'round'; g.beginPath(); g.moveTo(x + s * r * 0.2, y - r * 0.24); g.lineTo(x + s * r * 0.58, y - r * 0.28); g.stroke(); }
+  g.strokeStyle = mix(f.skin, '#3a0d0d', 0.45); g.lineWidth = r * 0.06; g.beginPath(); g.moveTo(x + r * 0.02, y + r * 0.1); g.lineTo(x + r * 0.1, y + r * 0.38); g.lineTo(x - r * 0.04, y + r * 0.4); g.moveTo(x - r * 0.26, y + r * 0.72); g.quadraticCurveTo(x, y + r * 0.82, x + r * 0.28, y + r * 0.68); g.stroke();
+  if (f.scarf) { blob(f.scarf, () => g.roundRect(x - r * 1.05, y + r * 1.25, r * 2.1, r * 0.72, r * 0.34)); blob(mix(f.scarf, '#000000', 0.18), () => g.roundRect(x + r * 0.25, y + r * 1.6, r * 0.62, r * 1.7, r * 0.18)); }
+  return new File([await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.9))], `${name}.jpg`, { type: 'image/jpeg' });
+}
+const FACES: Record<string, Face> = {
+  noor: { back: ['#31506a', '#c98b6e'], skin: '#b77b55', hair: '#2a1d1f', coat: '#3f5a66', style: 'bun', scarf: '#c8402e', lamp: '#ffd59a' }, ilan: { back: ['#7f929b', '#c3cdcf'], skin: '#e0b08c', hair: '#8d8a88', coat: '#5b4a3a', style: 'hat', beard: true }, mother: { back: ['#0b1026', '#3d5579'], skin: '#a56c49', hair: '#4a3b40', coat: '#223049', style: 'short', lamp: '#ffd98a' },
+};
+
 const DAWN: Look = { sky: ['#27405c', '#c98b6e', '#f3c98f'], far: '#a87f7c', near: '#1f2f3d', cloud: '#f4d9bd' }, DAY: Look = { sky: ['#5d93b5', '#a9cbd6', '#e6e9dc'], far: '#8fb0bd', near: '#27475a', cloud: '#ffffff' }, FOG: Look = { sky: ['#8b9aa3', '#b6c1c5', '#d9dedd'], far: '#aab6bb', near: '#59686f', cloud: '#e6ebeb' }, DUSK: Look = { sky: ['#2a2350', '#a34d63', '#f09a62'], far: '#8a4b68', near: '#1d1830', cloud: '#e59c8b' }, NIGHT: Look = { sky: ['#0b1026', '#1c2c50', '#3d5579'], far: '#2e4468', near: '#0a1122', cloud: '#5e7699', stars: true };
 const LOOKS: Record<string, Look> = {
   valley: { ...DAWN, sun: [0.72, 0.36, 46, '#ffe3b0'], cabin: [0.3, 1.2] }, radio: { ...DUSK, station: true }, tools: { ...DAY, ridge: 0.55, birds: true },
@@ -47,6 +69,7 @@ const p = (...parts: (string | Json)[]): Json => ({ type: 'paragraph', content: 
 export async function makeExample(): Promise<string> {
   const pictures: Record<string, { file: string; kind: 'image' | 'video' }> = {}; let n = 1;
   for (const [name, look] of Object.entries(LOOKS)) pictures[name] = await bridge.addFile(await paint(name, n++, look));
+  for (const [name, face] of Object.entries(FACES)) pictures[name] = await bridge.addFile(await portrait(name, face));
   const story = newId(), who = me(), [stop, go, mend, down] = [newId(), newId(), newId(), newId()];
   return act(() => {
     const stamp = { at: Date.now(), by: who.name };
@@ -61,43 +84,60 @@ export async function makeExample(): Promise<string> {
       if (picture) pin(id, picture); if (body.length) writeBody(schema, bodyFor(id)!, { type: 'doc', content: body });
       return id;
     };
-    const pin = (on: string, name: string, text = '') => insert(doc, 'pins', { story, on, ...pictures[name], w: 1600, h: 900, text, job: 'all', ord: ++ord, ...stamp });
+    const pin = (on: string, name: string, text = '') => insert(doc, 'pins', { story, on, ...pictures[name], ...(name in FACES ? { w: 960, h: 1200 } : { w: 1600, h: 900 }), text, job: 'all', ord: ++ord, ...stamp });
     const note = (on: string, job: Job, text: string) => insert(doc, 'pins', { story, on, kind: 'note', text, job, ord: ++ord, ...stamp });
     pin(story, 'valley');
 
+    const sheet = (kind: Sheet['kind'], title: string, hook: string, tint: number, picture = '', tags?: string[], ...body: Json[]) => { const id = insert(doc, 'sheets', { story, kind, title, hook, tint, tags, ord: ++ord, ...stamp }); if (picture) pin(id, picture); if (body.length) writeBody(schema, bodyFor(id)!, { type: 'doc', content: body }); return id; };
+    const has = (on: string, ...l: [string, string][]) => l.forEach(([label, detail]) => insert(doc, 'items', { story, on, label, detail, ord: ++ord }));
+    const noor = sheet('character', 'Noor', 'Mechanic of the lower station. Oils a cable car that nobody takes.', 0, 'noor', undefined, p('Talks to machines more than to people. Hums when she is afraid, and never notices.'), p('Always wears the red scarf: from far away, it is how the player finds her.'));
+    const ilan = sheet('character', 'Ilan', 'Built the line forty years ago, and has been waiting on it for a while.', 5, 'ilan', undefined, p('Never in a hurry. Knows more about the summit than he says, and says so.'));
+    const voice = sheet('character', 'The voice', 'Asks for a cabin, from a station that is closed.', 1, 'mother', undefined, p('A recording. It is the mother of Noor, ten years younger than she would be now.')); patch(doc, 'sheets', voice, { aka: ['The operator'] });
+    const twins = sheet('character', 'The twins', 'Two children next door. One sentence, two mouths.', 3);
+    const lower = sheet('location', 'Lower station', 'Where the line starts, under the clouds. Home.', 0, 'valley', ['Safe area', 'Hub'], p('Warm, small, and full of things that Noor has repaired twice.')), line = sheet('location', 'The line', 'Eighteen pylons, from the valley to the summit.', 4, 'pylon', ['Wilderness']), top = sheet('location', 'Summit station', 'In order, lit, and empty.', 6, 'summit', ['Safe area', 'Secret area']);
+    has(lower, ['Workbench', 'repair and upgrade the cabin'], ['Logbook', 'save point'], ['Radio', 'starts the story, stays usable']); has(top, ['Tape machine', 'on the desk, seen from the door'], ['Bed', 'save point'], ['Window', 'the only view of the whole valley']);
+    sheet('note', 'What the group is after', 'Reach the summit, find out who is calling, and bring them home.', 2); sheet('note', 'Tone', 'No villain. The mountain is never angry, only far.', 3);
+    const at = (page: string, move: Partial<Record<Move, string[]>>, ...places: string[]) => { const m = table(doc, PAGES.find((t) => table(doc, t).has(page))!).get(page)!; for (const [k, l] of Object.entries(move)) for (const id of l) m.set(linkTo(id), k); for (const id of places) m.set(linkTo(id), 'in'); };
+    const before = insert(doc, 'chapters', { story, before: true, title: 'The year the line closed', hook: 'Ten years ago, the clouds came down on the valley, and the last cabin came back empty.', ord: 0, ...stamp }); pin(before, 'fog'); at(before, { in: [noor], last: [voice] }, lower);
+    writeBody(schema, bodyFor(before)!, { type: 'doc', content: [p('The valley lived from its cable car: people went up in the morning, and came down with the sun on their faces. Then the clouds settled at four hundred meters, and stayed.'), p('The operator of the summit went up one last time to close the station. The cabin came back without her. Her daughter was nineteen, and kept oiling the wheel.')] });
+
     chapter('The way up', 'Nobody has gone up for ten years', 'leave');
     const a = section('Under the clouds', 'The valley has not seen the sun for ten years', 0);
-    const morning = scene(a, 'Morning shift', 'Noor oils a cable car that nobody has taken in ten years.', 'valley', 1, { pole: 'Hook', tags: ['Noor', 'Lower station'] },
+    const morning = scene(a, 'Morning shift', 'Noor oils a cable car that nobody has taken in ten years.', 'valley', 1, { pole: 'Hook', tags: ['Routine'] },
       p('Six in the morning, by the station clock. Outside, the same grey ceiling as yesterday. Noor greases the wheel, tests the brake, and writes “ready” in the logbook, under three thousand other lines that say “ready”.'), say('NOOR', 'Good morning, number four. Nobody today either.'), p('The player learns the cabin here, slowly: door, lever, brake. Nothing is at stake, and that is the point.'));
     note(morning, 'art', 'Everything in the valley is blue-grey. The only warm color is the red of cabin four.'); note(morning, 'level', 'Tutorial. The lever and the brake must be used once each before the radio scene.');
-    const radio = scene(a, 'The radio wakes up', 'A voice from the summit station, closed for ten years, asks for a cabin.', 'radio', 3, { pole: 'Inciting incident', tags: ['Noor', 'The voice', 'Lower station'] },
+    const radio = scene(a, 'The radio wakes up', 'A voice from the summit station, closed for ten years, asks for a cabin.', 'radio', 3, { pole: 'Inciting incident', tags: ['Radio'] },
       p('The radio has hissed for so long that Noor no longer hears it. Then it stops hissing.'), say('THE VOICE', 'Lower station, this is the summit. We need a cabin. Please hurry.'), p('Nobody lives at the summit. Noor looks at the lever for a long time.'));
     note(radio, 'sound', 'The hiss stops half a second before the voice. That silence is the scare.');
-    scene(a, 'Borrowed tools', 'The children next door lend their toolbox, and want a story in return.', 'tools', 2, { need: 'optional', cut: 'maybe', tags: ['Noor', 'The twins'] }, p('A short repair puzzle that teaches the wrench. If we cut it, the wrench is simply in the cabin.'));
+    const tools = scene(a, 'Borrowed tools', 'The children next door lend their toolbox, and want a story in return.', 'tools', 2, { need: 'optional', cut: 'maybe', tags: ['Toolbox'] }, p('A short repair puzzle that teaches the wrench. If we cut it, the wrench is simply in the cabin.'));
 
     const b = section('First ascent', 'Up the line, blind, with ten years of rust', 4);
-    scene(b, 'Leaving the platform', 'She pulls the lever all the way, for the first time.', 'leave', 3, { pole: 'First turn', tags: ['Noor', 'Cabin four'] }, p('The cable takes the weight with a groan that wakes the whole street. Windows light up one by one, far below. By the time anybody is outside, there is only a red dot, and then the cloud.'));
-    const fog = scene(b, 'Through the cloud', 'Nothing to see. Noor steers by the sound of the wheels.', 'fog', 4, { tags: ['Noor', 'Cabin four'] }, p('White, everywhere. The player hears each pylon before feeling it: a hum, a click, a jolt.'), say('NOOR', 'Seven. Eight. Come on, number four.'), p('Miss the click, and the cabin swings. Miss three, and it stops, and she has to climb out on the roof.'));
+    const leave = scene(b, 'Leaving the platform', 'She pulls the lever all the way, for the first time.', 'leave', 3, { pole: 'First turn', tags: ['Cabin four'] }, p('The cable takes the weight with a groan that wakes the whole street. Windows light up one by one, far below. By the time anybody is outside, there is only a red dot, and then the cloud.'));
+    const fog = scene(b, 'Through the cloud', 'Nothing to see. Noor steers by the sound of the wheels.', 'fog', 4, { tags: ['Cabin four'] }, p('White, everywhere. The player hears each pylon before feeling it: a hum, a click, a jolt.'), say('NOOR', 'Seven. Eight. Come on, number four.'), p('Miss the click, and the cabin swings. Miss three, and it stops, and she has to climb out on the roof.'));
     note(fog, 'level', 'Rhythm section. No interface at all: sound only. Pylons at 6, 11, 15 and 18 seconds.'); note(fog, 'art', 'Never pure white. Let shapes pass that could be mountains or could be nothing.'); note(fog, 'sound', 'Wheels in the left ear, wind in the right one.');
-    const nine = scene(b, 'Pylon nine', 'Somebody is sitting on pylon nine, and waves.', 'pylon', 4, { ask: 'A man waves from the pylon. Stopping may burn the brake.', tags: ['Noor', 'Ilan', 'Pylon nine'] }, p('He has a rope, a backpack, and the calm of a person who has been waiting for a while. The cabin is not made to stop here.'), say('ILAN', 'Room for one more?'));
+    const nine = scene(b, 'Pylon nine', 'Somebody is sitting on pylon nine, and waves.', 'pylon', 4, { ask: 'A man waves from the pylon. Stopping may burn the brake.', tags: ['Rope'] }, p('He has a rope, a backpack, and the calm of a person who has been waiting for a while. The cabin is not made to stop here.'), say('ILAN', 'Room for one more?'));
     insert(doc, 'options', { id: stop, story, scene: nine, label: 'Stop the cabin', effect: 'Ilan comes along. The brake is damaged.', ord: 1 }); insert(doc, 'options', { id: go, story, scene: nine, label: 'Keep the speed', effect: 'Noor arrives alone, with a good brake.', ord: 2 });
-    scene(b, 'Two in the cabin', 'Ilan built this line. He knows who used to answer the radio.', 'two', 2, { onlyIf: [stop], tags: ['Noor', 'Ilan', 'Cabin four'] }, p('They share tea from the lid of his flask. Above the cloud, the light comes in all at once, and neither of them says anything.'), say('ILAN', 'The summit had one operator. Same surname as yours, I think.'));
-    scene(b, 'Only the wind', 'She does not look back. The cabin feels bigger than before.', 'wind', 3, { onlyIf: [go], tags: ['Noor', 'Cabin four'] }, p('Above the cloud, the light comes in all at once. There is nobody to tell.'));
-    scene(b, 'A nest on the roof', 'Something is living up there, and it is not happy.', 'nest', 1, { need: 'optional', tags: ['Noor'] }, p('Climb on the roof and move the nest to a safer place, or leave it. It comes back in the ending either way.'));
+    const two = scene(b, 'Two in the cabin', 'Ilan built this line. He knows who used to answer the radio.', 'two', 2, { onlyIf: [stop], tags: ['Cabin four'] }, p('They share tea from the lid of his flask. Above the cloud, the light comes in all at once, and neither of them says anything.'), say('ILAN', 'The summit had one operator. Same surname as yours, I think.'));
+    const wind = scene(b, 'Only the wind', 'She does not look back. The cabin feels bigger than before.', 'wind', 3, { onlyIf: [go], tags: ['Cabin four'] }, p('Above the cloud, the light comes in all at once. There is nobody to tell.'));
+    scene(b, 'A nest on the roof', 'Something is living up there, and it is not happy.', 'nest', 1, { need: 'optional' }, p('Climb on the roof and move the nest to a safer place, or leave it. It comes back in the ending either way.'));
 
     chapter('The way down', 'What she found, and what she brings back', 'descent');
     const c = section('The summit', 'Everything is in order, and nobody is there', 6);
-    const empty = scene(c, 'The empty station', 'The voice on the radio is a recording, ten years old.', 'summit', 5, { pole: 'Midpoint', tags: ['Noor', 'The voice', 'Summit station'] }, p('The lamp is on. The bed is made. On the desk, a tape turns, reaches its end, clicks, and starts again.'), say('THE VOICE', 'Lower station, this is the summit. We need a cabin. Please hurry.'), p('It is the voice of her mother.'), when(stop, p('Ilan takes off his hat. He knew before the door was open.')), when(go, p('She listens to it four times. Then she turns off the lamp, because somebody should.')));
+    const empty = scene(c, 'The empty station', 'The voice on the radio is a recording, ten years old.', 'summit', 5, { pole: 'Midpoint', tags: ['The tape'] }, p('The lamp is on. The bed is made. On the desk, a tape turns, reaches its end, clicks, and starts again.'), say('THE VOICE', 'Lower station, this is the summit. We need a cabin. Please hurry.'), p('It is the voice of her mother.'), when(stop, p('Ilan takes off his hat. He knew before the door was open.')), when(go, p('She listens to it four times. Then she turns off the lamp, because somebody should.')));
     note(empty, 'art', 'The warmest room of the game. Make people want to stay.'); pin(empty, 'brake', 'Night light, for the window');
     insert(doc, 'comments', { story, on: empty, by: 'Mika', color: '#b8456b', at: Date.now() - 36e5, text: 'Could the player find the tape before hearing that it is her mother? I would like to stage the desk so that the photo is seen first.' });
     scene(c, 'Who started the tape?', 'Tapes do not start by themselves after ten years.', '', 3, { kind: 'gap' });
-    const brake = scene(c, 'The brake', 'The cable is worn through, and night is coming.', 'brake', 4, { pole: 'Low point', ask: 'The cable may hold for one ride. Or not.', tags: ['Noor', 'Cabin four'] }, p('Three strands left out of nine. Noor counts them twice.'));
+    const brake = scene(c, 'The brake', 'The cable is worn through, and night is coming.', 'brake', 4, { pole: 'Low point', ask: 'The cable may hold for one ride. Or not.', tags: ['Cabin four'] }, p('Three strands left out of nine. Noor counts them twice.'));
     insert(doc, 'options', { id: mend, story, scene: brake, label: 'Repair it tonight', effect: 'A long night of work. The line can live again.', ord: 1 }); insert(doc, 'options', { id: down, story, scene: brake, label: 'Ride down now', effect: 'It holds once. Nobody will come up after her.', ord: 2 });
 
     const e = section('Down again', 'One ride, with everything in the cabin', 3);
-    scene(e, 'The long descent', 'The whole valley hears the cable sing.', 'descent', 5, { pole: 'Climax', tags: ['Noor', 'Cabin four'] }, p('Every pylon again, in the other order, and this time she knows their names.'), when(stop, p('With the brake damaged, Ilan holds the lever and Noor holds Ilan.')), when(mend, p('The new splice passes over the wheel at pylon nine. She does not breathe until it is through.')), when(down, p('At pylon three, the first strand goes, with the sound of a piano string.')), p('Then the cloud opens, for the first time in ten years, and the valley sees who is coming.'));
-    scene(e, 'The line is open', 'In spring, there is a queue at the lower station.', 'open', 2, { kind: 'ending', onlyIf: [mend], pole: 'Resolution', tags: ['Noor'] }, p('The logbook has a new column. Under “passengers”, for the first time, Noor writes a number.'), when(stop, p('Ilan sells the tickets. He is terrible at it.')));
-    scene(e, 'One way', 'The cable falls the next morning. She has the tape.', 'oneway', 2, { kind: 'ending', onlyIf: [down], tags: ['Noor'] }, p('It rains red rust for an hour. In the kitchen, a voice asks for a cabin, and this time somebody answers.'));
+    const descent = scene(e, 'The long descent', 'The whole valley hears the cable sing.', 'descent', 5, { pole: 'Climax', tags: ['Cabin four'] }, p('Every pylon again, in the other order, and this time she knows their names.'), when(stop, p('With the brake damaged, Ilan holds the lever and Noor holds Ilan.')), when(mend, p('The new splice passes over the wheel at pylon nine. She does not breathe until it is through.')), when(down, p('At pylon three, the first strand goes, with the sound of a piano string.')), p('Then the cloud opens, for the first time in ten years, and the valley sees who is coming.'));
+    const open = scene(e, 'The line is open', 'In spring, there is a queue at the lower station.', 'open', 2, { kind: 'ending', onlyIf: [mend], pole: 'Resolution' }, p('The logbook has a new column. Under “passengers”, for the first time, Noor writes a number.'), when(stop, p('Ilan sells the tickets. He is terrible at it.')));
+    scene(e, 'One way', 'The cable falls the next morning. She has the tape.', 'oneway', 2, { kind: 'ending', onlyIf: [down] }, p('It rains red rust for an hour. In the kitchen, a voice asks for a cabin, and this time somebody answers.'));
+    for (const x of [morning, radio, tools]) at(x, {}, lower); for (const x of [fog, nine, two, wind, descent]) at(x, {}, line); for (const x of [empty, brake]) at(x, {}, top); at(leave, {}, lower, line); at(open, {}, lower); at(c, {}, top);
+    at(radio, { last: [voice] }); at(tools, { last: [twins] }); at(nine, { last: [ilan] }); at(two, { in: [ilan] }); at(empty, { last: [voice] });
+    for (const [on, label, tutorial] of [[morning, 'Drive the cabin: door, lever, brake', true], [tools, 'Repair with the wrench', true], [fog, 'Steer by sound alone', false], [nine, 'Choices have a price', false]] as const) insert(doc, 'items', { story, on, label, detail: '', tutorial, ord: ++ord });
+    for (const [x, why] of [[radio, 'Gives Noor a reason to go where nobody goes.'], [nine, 'The first choice that costs something.'], [empty, 'The question changes: not who is calling, but who left the tape.']]) patch(doc, 'scenes', x, { why });
     return story;
   });
 }

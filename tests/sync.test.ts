@@ -58,6 +58,16 @@ test('a server that lost its last minutes gets them back from the clients', asyn
   await until(() => readAll(again.doc).scenes.get(scene)!.title === 'not saved by the server'); assert.equal(readAll(again.doc).conflicts.size, 0);
 });
 
+test('a client asks the server to save, and everybody hears when it did', async () => {
+  const { h, to } = await host(), a = client('Ana'), b = client('Ben'), { scene } = createStory(a.l.doc, 'S', 1, me); let written = '';
+  h.onSave = () => { written = readAll(h.doc).scenes.get(scene)!.title; h.saved(Date.now()); };
+  a.l.connect(to); await until(() => a.l.syncedAt); assert.equal(a.l.savedAt, 0, 'never saved yet'); b.l.connect(to); await until(() => b.l.state === 'online');
+  patch(a.l.doc, 'scenes', scene, { title: 'Just typed' }); await a.l.save();
+  assert.equal(written, 'Just typed', 'saved without the last change'); assert.ok(Date.now() - a.l.savedAt < 2000); await until(() => b.l.savedAt);
+  h.onSave = () => { throw new Error('the disk is full'); }; await assert.rejects(a.l.save(), /could not save: the disk is full/); assert.equal(a.l.state, 'online');
+  const lost = a.l.save(); a.l.close(); await assert.rejects(lost, /connection to the server was lost/); assert.ok(a.l.syncedAt, 'forgot when it was in step');
+});
+
 test('pictures reach the server and the other clients, whole', async () => {
   const { h, to } = await host(), a = client(), b = client(), data = randomBytes(3e6), { story, scene } = createStory(a.l.doc, 'S', 1, me);
   const file = await a.media.add(Readable.from([data]), 'png');

@@ -15,6 +15,9 @@ export const countWords = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*
 /** Options that a passage of this text depends on. */
 export const optionsIn = (n: Json): string[] => [...(n.type === 'variant' ? (n.attrs?.when as string[]) ?? [] : []), ...(n.content ?? []).flatMap(optionsIn)];
 
+/** Who has a line of dialogue in this text. */
+export const speakers = (n: Json): string[] => [...new Set([...(n.type === 'speech' && n.attrs?.who ? [String(n.attrs.who)] : []), ...(n.content ?? []).flatMap(speakers)])];
+
 /** Reading time, in minutes: 200 words a minute, and ten seconds to look at a picture. */
 export const minutes = (words: number, pictures = 0) => words / 200 + pictures / 6;
 export const minutesLabel = (m: number) => (m < 1 ? 'under a minute' : `${Math.round(m)} min`);

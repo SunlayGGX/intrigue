@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CornerDownRight, ImagePlus, LayoutDashboard, Plus, RotateCcw, Split, StickyNote, Tent, Trash2, X } from 'lucide-react';
 import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
 import { Face, Field, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
+import { ASK, Appears, Facts, Tags } from './Cast.tsx';
 import { OptionPicker } from './Editor.tsx';
 import { titleOf } from './Outline.tsx';
 import { whenLabel } from './Prose.tsx';
@@ -20,12 +21,6 @@ export function setPole(scene: string, pole: string | undefined) {
   act(() => { if (pole) for (const s of now().scenes.values()) if (s.pole === pole && s.id !== scene) patch(doc, 'scenes', s.id, { pole: undefined }); patch(doc, 'scenes', scene, { pole, ...stamp() }); });
 }
 const Heat = ({ scene: s }: { scene: Scene }) => <div className="heat" role="radiogroup" aria-label="Tension">{HEATS.map((name, i) => <button key={name} type="button" role="radio" aria-checked={s.heat === i + 1} aria-label={name} title={name} className={cx(i < s.heat && 'on')} style={{ height: 10 + i * 5 }} onClick={() => edit(s.id, { heat: i + 1 })} />)}<span>{HEATS[s.heat - 1]}</span></div>;
-
-function Tags({ scene: s }: { scene: Scene }) {
-  const d = useData(), [text, setText] = useState(''), known = [...new Set([...d.scenes.values()].filter((x) => x.story === s.story && !x.gone).flatMap((x) => x.tags))].filter((t) => !s.tags.includes(t)).sort();
-  const add = () => { const l = text.split(',').map((t) => t.trim()).filter((t) => t && !s.tags.includes(t)); if (l.length) edit(s.id, { tags: [...s.tags, ...l] }); setText(''); };
-  return <div className="tags">{s.tags.map((t) => <span key={t} className="tag">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => edit(s.id, { tags: s.tags.filter((x) => x !== t) })}><X size={12} /></button></span>)}<input value={text} list="known-tags" placeholder={s.tags.length ? 'Add' : 'People, places, props'} aria-label="Add a tag" onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id="known-tags">{known.map((t) => <option key={t} value={t} />)}</datalist></div>;
-}
 
 /** The question put to the player, its answers, and where each one leads. */
 export function Choice({ scene: s }: { scene: Scene }) {
@@ -49,8 +44,10 @@ function About({ id }: { id: string }) {
   const cover = coverOf(d, row), poles = polesOf(d, row.story), first = digest(id).text.slice(0, 260), lone = u.view !== 'page';
   return <div className="about" key={id}>
     {lone && <div className="peek">{cover?.file && <Pic thumb file={cover.file} kind={cover.kind} onClick={() => go({ view: 'page' })} />}
-      <Field value={row.title} label="Title" className="title" autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field value={row.hook} label={kind === 'story' ? 'The story in one line' : 'What happens, in one line'} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
+      <Field value={row.title} label="Title" className="title" name={kind === 'character' || kind === 'location'} autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field value={row.hook} lines={kind === 'note'} label={ASK[kind]} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
       {first && <p className="first">{first}{first.length === 260 && '…'}</p>}<button className="btn" onClick={() => go({ view: 'page' })}>Open the page<ArrowUpRight size={16} /></button></div>}
+    {lone && <Facts id={id} />}
+    {lone && (kind === 'character' || kind === 'location') && <Row name="In the story"><Appears id={id} /></Row>}
     {kind === 'scene' && <>
       <Row name="Kind"><Segments label="Kind" value={s.kind} options={[{ id: 'scene', name: 'Scene' }, { id: 'gap', name: 'Gap', hint: 'Something has to happen here, but what?' }, { id: 'ending', name: 'Ending', hint: 'The story stops here' }]} onChange={(v) => edit(id, { kind: v })} /></Row>
       <Row name="For the player"><Segments label="For the player" value={s.need} options={[{ id: 'must', name: 'Mandatory' }, { id: 'optional', name: 'Optional' }]} onChange={(v) => edit(id, { need: v })} /></Row>
@@ -58,12 +55,12 @@ function About({ id }: { id: string }) {
       <Row name="Tentpole"><Menu className="pick wide" button={<><Tent size={15} />{poles.find((p) => p.id === s.pole)?.name ?? 'None'}<ChevronDown size={14} /></>} label="Tentpole">{poles.map((p) => { const by = [...d.scenes.values()].find((x) => x.pole === p.id && !x.gone && x.id !== id); return <Item key={p.id} on={p.id === s.pole} hint={by ? titleOf(by) : undefined} onClick={() => setPole(id, p.id)}>{p.name}</Item>; })}<hr /><Item onClick={() => setPole(id, undefined)}>None</Item><Item onClick={() => go({ panel: 'poles' })}>Edit the tentpoles…</Item></Menu></Row>
       <Row name="Tension"><Heat scene={s} /></Row>
       <Row name="Plays"><Menu className="pick wide" button={<><Split size={15} />{whenLabel(d, s.onlyIf)}<ChevronDown size={14} /></>} label="When this scene plays"><OptionPicker not={id} value={s.onlyIf} onToggle={(o, on) => setOnlyIf(id, o, on)} /></Menu></Row>
-      <Row name="In it"><Tags scene={s} /></Row>
+      <Row name="Tags"><Tags id={id} tags={s.tags} known={[...d.scenes.values()].filter((x) => x.story === s.story && !x.gone).flatMap((x) => x.tags)} hint="Props, themes, anything" /></Row>
       {lone && s.kind !== 'ending' && <Row name="Player choice"><Choice scene={s} /></Row>}
     </>}
-    {kind === 'section' && <Row name="Paper"><div className="tints" role="radiogroup" aria-label="Color of the section">{['Blue', 'Pink', 'Yellow', 'Green', 'Goldenrod', 'Buff', 'Salmon', 'Cherry'].map((n, i) => <button key={n} type="button" role="radio" data-tint={i} aria-label={n} title={n} aria-checked={(row as Section).tint === i} onClick={() => edit(id, { tint: i })}>{(row as Section).tint === i && <Check size={14} />}</button>)}</div></Row>}
+    {'tint' in row && <Row name={kind === 'section' ? 'Paper' : 'Color'}><div className="tints" role="radiogroup" aria-label={`Color of the ${kind}`}>{['Blue', 'Pink', 'Yellow', 'Green', 'Goldenrod', 'Buff', 'Salmon', 'Cherry'].map((n, i) => <button key={n} type="button" role="radio" data-tint={i} aria-label={n} title={n} aria-checked={(row as Section).tint === i} onClick={() => edit(id, { tint: i })}>{(row as Section).tint === i && <Check size={14} />}</button>)}</div></Row>}
     {kind === 'story' && <Row name="Structure"><button className="pick wide" onClick={() => go({ panel: 'poles' })}><Tent size={15} />{poles.length} tentpoles</button></Row>}
-    <footer>{row.at ? <small>Last change {ago(row.at)}{row.by && ` by ${row.by}`}</small> : null}<IconButton icon={Trash2} size={16} label={`Delete the ${kind}${kind === 'scene' ? '' : ' and everything in it'}`} onClick={() => erase(id)} /></footer>
+    <footer>{row.at ? <small>Last change {ago(row.at)}{row.by && ` by ${row.by}`}</small> : null}<IconButton icon={Trash2} size={16} label={`Delete the ${kind}${kind === 'story' || kind === 'chapter' || kind === 'section' ? ' and everything in it' : ''}`} onClick={() => erase(id)} /></footer>
   </div>;
 }
 

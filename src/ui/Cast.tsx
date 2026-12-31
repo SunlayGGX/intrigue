@@ -1,0 +1,108 @@
+// The short answers on top of a page: who is there, where, and why. So that its text does not have to give them.
+import { useId, useState, type ReactNode } from 'react';
+import { Check, FileText, GraduationCap, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
+import { coverOf, itemsOf, insert, linkTo, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
+import { bare, called } from '../core/names.ts';
+import { many } from '../core/text.ts';
+import { Field, IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { chapterName, titleOf } from './Outline.tsx';
+import { whenLabel } from './Prose.tsx';
+import { act, digest, doc, edit, go, kindOfPage, link, linkName, remove, rowOf, stamp, typing, useData, useTexts, useUi } from './store.ts';
+
+export const nameOf = (s: Sheet) => s.title || `Unnamed ${s.kind}`;
+/** What the line under the title is for. */
+export const ASK: Record<ReturnType<typeof kindOfPage>, string> = { story: 'The whole story in one line', context: 'What happened before, in one line', chapter: 'What happens, in one line', section: 'What happens, in one line', scene: 'What happens, in one line', character: 'Who is it, in one line', location: 'What is this place, in one line', note: 'What everybody should keep in mind' };
+
+/** The face of a character, or the look of a place: its picture, else a letter or a sign on its color. */
+export function Badge({ of: s, size = 22 }: { of: Sheet; size?: number }) {
+  const c = coverOf(useData(), s);
+  return <i className="badge" data-tint={s.tint} style={{ width: size, height: size, fontSize: size * 0.5 }}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : s.kind === 'location' ? <MapPin size={size * 0.62} /> : s.kind === 'note' ? <StickyNote size={size * 0.62} /> : (s.title.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase()}</i>;
+}
+/** What changes with this page, in a word or two. */
+const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ? (x.before ? 'leaves' : `only ${kind === 'context' ? 'before the story' : `this ${kind}`}`) : x.move === 'in' && !x.before ? 'joins' : '');
+
+/** A sheet at a glance, on top of its menu. */
+export function Glance({ s }: { s: Sheet }) {
+  const has = itemsOf(useData(), s.id).map((f) => f.label).filter(Boolean), text = digest(s.id).text.trim(); useTexts();
+  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>Also called {s.aka.join(', ')}</small>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
+}
+export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
+
+/** Ticks who is on a page, or where it takes place. A new name makes a new sheet. */
+function Pick({ id, kind, here, ask }: { id: string; kind: 'character' | 'location'; here: Set<string>; ask: string }) {
+  const d = useData(), all = sheetsOf(d, rowOf(d, id)!.story, kind), [name, setName] = useState('');
+  return <Menu className={here.size ? 'icon' : 'btn quiet'} label={kind === 'character' ? 'Who is here' : 'Where it takes place'} button={here.size ? <Plus size={16} /> : <>{kind === 'character' ? <UserPlus size={16} /> : <MapPin size={16} />}{ask}</>}>
+    <div className="picker">{all.map((s) => { const on = here.has(s.id); return <button type="button" key={s.id} role="checkbox" aria-checked={on} className={cx('item', on && 'on')} onClick={() => link(id, s.id, on ? 'out' : 'in')}><span className="tick">{on && <Check size={13} strokeWidth={3} />}</span><Badge of={s} /><span>{nameOf(s)}</span></button>; })}</div>
+    <form className="link-form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) linkName(id, kind, name); setName(''); }}><input spellCheck={false} autoFocus={!all.length} value={name} placeholder={`New ${kind}`} aria-label={`Name of a new ${kind}`} onChange={(e) => setName(e.target.value)} /><button className="btn main" disabled={!name.trim()}>Add</button></form></Menu>;
+}
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
+/** `read`: only shows, without what is empty; a click opens the sheet beside the story. */
+export function Facts({ id, read }: { id: string; read?(sheet: string): void }) {
+  const d = useData(), kind = kindOfPage(d, id), p = rowOf(d, id)!; useTexts();
+  if (kind === 'location' || kind === 'character') return <SheetFacts s={p as Sheet} read={!!read} />;
+  if (!['scene', 'section', 'chapter', 'context'].includes(kind)) return null;
+  // While reading, a chapter or a section only names who comes or leaves with it: its scenes show the others.
+  const scene = kind === 'scene', cast = castAt(d, id).filter((x) => !read || (x.here && (scene || !!x.move))), places = placesOf(d, id), more = read || scene ? [] : later(d, id), why = (p as Scene).why ?? '', learns = (scene ? [p as Scene] : read ? [] : scenesOf(d, id).filter((x) => x.cut !== 'cut')).flatMap((of) => itemsOf(d, of.id).filter((x) => x.label).map((x) => ({ ...x, of }))), said = (x: There) => [turn(x, kind), x.when && (x.when.length ? whenLabel(d, x.when) : 'on some paths')].filter(Boolean).join(', ');
+  // Somebody who speaks under two names is asked for once.
+  const speak = new Map(scene && !read ? digest(id).who.flatMap((n) => { const s = called(d, p.story, 'character', n); return cast.some((x) => x.here && x.who.id === s) ? [] : [[s ?? bare(n), s ? nameOf(d.sheets.get(s)!) : n.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase())]] as const; }) : []);
+  const next = (k: Sheet['kind'], word: string) => { const l = more.filter((x) => x.sheet.kind === k); return l.length > 0 && <span className="then">{word}{l.map(({ sheet: s, scene: x }) => <button key={s.id} type="button" className="tag" title={`First in “${titleOf(x)}”`} onClick={() => go({ page: x.id })}>{nameOf(s)}</button>)}</span>; };
+  if (read && !cast.length && !places.length && !why && !learns.length) return null;
+  return <dl className="facts">
+    {(!read || cast.length > 0) && <Fact name="Who">
+      {cast.map((x) => { const w = said(x), face = <><Badge of={x.who} />{nameOf(x.who)}{w && <em>{w}</em>}</>, set = (to: Move) => link(id, x.who.id, to);
+        return read ? <button key={x.who.id} type="button" className="who" onClick={() => read(x.who.id)}>{face}</button>
+          : <Menu key={x.who.id} className={cx('who', !x.here && 'gone')} label={[nameOf(x.who), w].filter(Boolean).join(', ')} button={face}><Glance s={x.who} />
+            <Item on={x.here && x.move !== 'last'} hint={x.here && x.move !== 'last' && <Check size={14} />} onClick={() => set('in')}>Here, and stays</Item><Item on={x.move === 'last'} hint={x.move === 'last' && <Check size={14} />} onClick={() => set('last')}>{kind === 'context' ? 'Only before the story' : `Leaves after this ${kind}`}</Item><Item on={!x.here} hint={!x.here && <Check size={14} />} onClick={() => set('out')}>Not here{x.before && ' any more'}</Item><hr /><OpenIt s={x.who} /></Menu>; })}
+      {[...speak].map(([k, name]) => <button key={k} type="button" className="who ask" title="Has a line of dialogue here. Click to add." onClick={() => linkName(id, 'character', name)}><Plus size={14} />{name} speaks here</button>)}
+      {!read && <Pick id={id} kind="character" here={new Set(cast.filter((x) => x.here).map((x) => x.who.id))} ask="Who is here?" />}{next('character', 'Later')}</Fact>}
+    {(!read || places.length > 0) && <Fact name="Where">
+      {places.map((s) => { const face = <><Badge of={s} />{nameOf(s)}{!!s.tags?.length && <em>{s.tags.join(', ')}</em>}</>; return read ? <button key={s.id} type="button" className="who" onClick={() => read(s.id)}>{face}</button> : <Menu key={s.id} className="who" label={nameOf(s)} button={face}><Glance s={s} /><Item icon={X} onClick={() => link(id, s.id, 'out')}>Not here</Item><OpenIt s={s} /></Menu>; })}
+      {!read && <Pick id={id} kind="location" here={new Set(places.map((s) => s.id))} ask="Where is it?" />}{next('location', 'In its scenes')}</Fact>}
+    {scene && (!read || why) && <Fact name="Why">{read ? why : <Field value={why} label="Why does this scene matter?" onChange={(v) => edit(id, { why: v }, true)} />}</Fact>}
+    {scene && (!read || learns.length > 0) && <Fact name="Learns"><Lines of={p as Scene} read={!!read} what="Something else" ask="What does the player learn?" hint="A move, a rule, a secret…" /></Fact>}
+    {!scene && learns.length > 0 && <Fact name="Learns"><span className="then">In its scenes{learns.map((x) => <button key={x.id} type="button" className="tag" title={`In “${titleOf(x.of)}”${x.tutorial ? ', with a tutorial' : ''}`} onClick={() => go({ page: x.of.id })}>{x.tutorial && <GraduationCap size={14} />}{x.label}</button>)}</span></Fact>}
+  </dl>;
+}
+
+export function Tags({ id, tags, known, hint, read, as = 'tags' }: { id: string; tags: string[]; as?: 'tags' | 'aka'; /** Offered while typing. */ known: string[]; hint: string; read?: boolean }) {
+  const [text, setText] = useState(''), list = useId(), set = (l: string[]) => edit(id, as === 'aka' ? { aka: l } : { tags: l }), add = () => { const l = text.split(',').map((t) => t.trim()).filter((t) => t && !tags.includes(t)); if (l.length) set([...tags, ...l]); setText(''); };
+  if (read) return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>;
+  return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={as === 'aka' ? 'Add another name' : 'Add a tag'} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist></div>;
+}
+const TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
+/** The other names of a character. Of a location: what kind of place it is, and what has to be found there. */
+export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
+  const d = useData();
+  if (s.kind === 'character') return read && !s.aka?.length ? null : <dl className="facts"><Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact></dl>;
+  return <dl className="facts">
+    {(!read || !!s.tags?.length) && <Fact name="Type"><Tags id={s.id} read={read} tags={s.tags ?? []} known={[...TYPES, ...sheetsOf(d, s.story, 'location').flatMap((x) => x.tags ?? [])]} hint="Town, dungeon, safe area…" /></Fact>}
+    {(!read || itemsOf(d, s.id).some((x) => x.label)) && <Fact name="Facilities"><Lines of={s} read={read} what="Facility" ask="What has to be found there?" hint="Shop, save point, way out…" /></Fact>}
+  </dl>;
+}
+/** What has to be found in a location, or what the player learns in a scene: a line for each. Enter makes the next one. */
+function Lines({ of: p, read, what, ask, hint }: { of: Sheet | Scene; read?: boolean; what: string; ask: string; hint: string }) {
+  const d = useData(), list = itemsOf(d, p.id), scene = d.scenes.has(p.id), [last, setLast] = useState('');
+  const add = () => setLast(act(() => insert(doc, 'items', { story: p.story, on: p.id, label: '', detail: '', ord: (list.at(-1)?.ord ?? 0) + 1 }))), say = (x: ListItem, c: Partial<ListItem>, typed = true) => (typed ? typing : act)(() => { patch(doc, 'items', x.id, c); patch(doc, scene ? 'scenes' : 'sheets', p.id, stamp()); });
+  if (read) return <ul className="has">{list.filter((x) => x.label).map((x) => <li key={x.id}><b>{x.label}</b>{x.detail && <span>{x.detail}</span>}{x.tutorial && <span className="taught"><GraduationCap size={15} />Tutorial</span>}</li>)}</ul>;
+  return <div className={cx('has', scene && 'learn')}>{list.map((x) => <div key={x.id}><Field autoFocus={x.id === last} value={x.label} label={what} placeholder={hint} onChange={(v) => say(x, { label: v })} onEnter={() => x.label && add()} />
+    {scene ? <label className="check effect" title="Does a tutorial teach it?"><input type="checkbox" checked={!!x.tutorial} onChange={(e) => say(x, { tutorial: e.target.checked }, false)} />Tutorial</label> : <Field value={x.detail} label="Detail" className="effect" onChange={(v) => say(x, { detail: v })} onEnter={() => x.label && add()} />}
+    <IconButton icon={Trash2} size={14} label={`Remove ${x.label || 'this line'}`} onClick={() => remove('items', x.id)} /></div>)}<button type="button" className="btn quiet" onClick={add}><Plus size={16} />{list.length ? what : ask}</button></div>;
+}
+
+/** Where a character or a location shows up in the story. */
+export function Appears({ id }: { id: string }) {
+  const d = useData(), u = useUi(), s = d.sheets.get(id)!, person = s.kind === 'character', all = scenesOf(d, s.story).filter((x) => x.cut !== 'cut'), n = all.filter((x) => isThere(d, id, x.id)).length, says = linksOf(d, s);
+  const word = (page: string, move: Move) => (!person ? '' : move === 'in' ? 'Joins in ' : move === 'out' ? 'Gone from ' : castAt(d, page).find((x) => x.who.id === id)?.before ? 'Last in ' : 'Only in ');
+  return <div className="appears"><p className="hint">{says.length ? `In ${n} of ${many(all.length, 'scene')}` : `In no scene yet. Open a scene, a section or a chapter and add it under “${person ? 'Who' : 'Where'}”.`}</p>
+    {says.length > 0 && <div className="tags">{says.map((p) => <button key={p.id} type="button" className="tag" onClick={() => go({ page: p.id })}>{word(p.id, p[linkTo(id)]!)}{d.chapters.has(p.id) ? chapterName(d, p) : titleOf(p)}</button>)}</div>}
+    {n > 0 && !(u.view === 'map' && u.page === id) && <button type="button" className="btn quiet" onClick={() => go({ page: id, view: 'map' })}><MapIcon size={16} />Show on the map</button>}</div>;
+}
+
+/** Faces and place on the picture of a card of the map. */
+export function OnCard({ id }: { id: string }) {
+  const d = useData(), cast = castAt(d, id).filter((x) => x.here), [place] = placesOf(d, id), most = place ? 4 : 7;
+  if (!cast.length && !place) return null;
+  return <div className="on-card">{cast.slice(0, most).map((x) => <span key={x.who.id} title={[nameOf(x.who), turn(x, 'scene')].filter(Boolean).join(', ')}><Badge of={x.who} /></span>)}{cast.length > most && <b className="flag">+{cast.length - most}</b>}{place && <span className="flag at" title={nameOf(place)}><MapPin size={11} /><span>{nameOf(place)}</span></span>}</div>;
+}

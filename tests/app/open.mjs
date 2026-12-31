@@ -9,23 +9,22 @@ export const exe = process.env.INTRIGUE_EXE ?? path.resolve('release/Intrigue-wi
 fs.mkdirSync(out, { recursive: true });
 /** Runs in the window: buttons that something covers, texts written over each other, and anything under the buttons of the window. */
 function crowded() {
-  const bad = new Set(), probe = document.body.appendChild(document.createElement('div')); probe.style.cssText = 'position:fixed;visibility:hidden;top:0;left:env(titlebar-area-x,0px);width:env(titlebar-area-width,0px);height:env(titlebar-area-height,0px)';
-  const env = probe.getBoundingClientRect(), o = navigator.windowControlsOverlay?.getTitlebarAreaRect(), area = [o, env].find((r) => r?.width) ?? null, layer = [...document.querySelectorAll('.read, .board, .lightbox, dialog[open], .menu:popover-open')].at(-1) ?? document.body;
+  // Windows draws the buttons of the window, 138 px wide. What Chromium says about them can be out of date.
+  const bad = new Set(), area = { right: innerWidth - 138, height: 52 }, layer = [...document.querySelectorAll('.read, .board, .lightbox, dialog[open], .menu:popover-open')].at(-1) ?? document.body, layers = [layer, ...(layer.matches('.read') ? document.querySelectorAll('.beside') : [])];
   const name = (e) => `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} “${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 30)}”`;
   const cut = (r, e) => { let [l, t, x, b] = [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)]; for (let p = e; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflow !== 'visible') { const q = p.getBoundingClientRect(); l = Math.max(l, q.left); t = Math.max(t, q.top); x = Math.min(x, q.right); b = Math.min(b, q.bottom); } return x - l > 3 && b - t > 3 ? { l, t, x, b } : null; };
   const shown = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }), onMap = (e) => !!e.closest('.react-flow__viewport'), meets = (p, q) => ({ l: Math.max(p.l, q.l), t: Math.max(p.t, q.t), x: Math.min(p.x, q.x), b: Math.min(p.b, q.b) });
-  const buttons = [...layer.querySelectorAll('button, a, input, textarea')].filter(shown).map((e) => ({ e, r: cut(e.getBoundingClientRect(), e) })).filter((x) => x.r);
+  const buttons = layers.flatMap((l) => [...l.querySelectorAll('button, a, input, textarea')]).filter(shown).map((e) => ({ e, r: cut(e.getBoundingClientRect(), e) })).filter((x) => x.r);
   for (const { e, r } of buttons) {
-    if (area && r.x > area.right && r.t < area.height) bad.add(`${name(e)} is under the buttons of the window`);
-    for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5]]) { const h = document.elementFromPoint(r.l + (r.x - r.l) * fx, r.t + (r.b - r.t) * fy); if (h && !e.contains(h) && !h.contains(e) && !(onMap(e) && !onMap(h)) && !h.closest('.toasts, .tools')) bad.add(`${name(e)} is covered by ${name(h)}`); }
+    if (r.x > area.right && r.t < area.height) bad.add(`${name(e)} is under the buttons of the window`);
+    for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5]]) { const h = document.elementFromPoint(r.l + (r.x - r.l) * fx, r.t + (r.b - r.t) * fy); if (h && !e.contains(h) && !h.contains(e) && !(onMap(e) && !onMap(h)) && !h.closest('.toasts, .tools, .float')) bad.add(`${name(e)} is covered by ${name(h)}`); }
   }
-  probe.remove(); if (area && (area.right > innerWidth - 100 || area.right < innerWidth - 200)) bad.add(`the buttons of the window have ${innerWidth - area.right} px of ${innerWidth}`);
   const panels = [...layer.querySelectorAll('.map-tools, .legend, .react-flow__minimap, .papers, .read > .icon'), ...document.querySelectorAll('.toasts p')].filter(shown).map((e) => { const r = e.getBoundingClientRect(); return { e, r: { l: r.left, t: r.top, x: r.right, b: r.bottom } }; });
   panels.forEach((a, i) => panels.slice(i + 1).forEach((b) => { const m = meets(a.r, b.r); if (m.x > m.l && m.b > m.t) bad.add(`${name(a.e)} covers ${name(b.e)}`); }));
-  const texts = [], walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT), range = document.createRange();
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) { const e = n.parentElement; if (!n.data.trim() || /^(STYLE|TITLE|OPTION)$/i.test(e.tagName) || !shown(e)) continue; range.selectNodeContents(n); for (const q of range.getClientRects()) { const r = cut(q, e); if (r) texts.push({ e, r }); } }
+  const texts = [], range = document.createRange();
+  for (const walk of layers.map((l) => document.createTreeWalker(l, NodeFilter.SHOW_TEXT))) for (let n = walk.nextNode(); n; n = walk.nextNode()) { const e = n.parentElement; if (!n.data.trim() || /^(STYLE|TITLE|OPTION)$/i.test(e.tagName) || !shown(e)) continue; range.selectNodeContents(n); for (const q of range.getClientRects()) { const r = cut(q, e); if (r) texts.push({ e, r }); } }
   const solid = (e) => { const c = getComputedStyle(e).backgroundColor, a = /[/,]\s*([\d.]+)\)$/.exec(c); return e.tagName === 'IMG' || (c !== 'transparent' && !(c.startsWith('rgba') || c.includes('/') ? Number(a?.[1]) < 0.7 : false)); };
-  for (const { e, r } of texts) if (area && r.x > area.right && r.t < area.height) bad.add(`${name(e)} is under the buttons of the window`);
+  for (const { e, r } of texts) if (r.x > area.right && r.t < area.height) bad.add(`${name(e)} is under the buttons of the window`);
   for (const a of texts) for (const b of buttons) { const m = meets(a.r, b.r); if (m.x - m.l > 3 && m.b - m.t > 3 && !b.e.contains(a.e) && !a.e.contains(b.e) && onMap(a.e) === onMap(b.e) && !b.e.closest('.tools') && !a.e.closest('.tools, .toasts')) bad.add(`${name(b.e)} is over the text ${name(a.e)}`); }
   for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
     const a = texts[i], b = texts[j]; if (a.e === b.e || a.e.contains(b.e) || b.e.contains(a.e)) continue;

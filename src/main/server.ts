@@ -8,7 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { isMedia, typeOf, type Media } from './media.ts';
-import { ACK, AWARE, FILE, FULL, UPDATE, VERSION, bytes, pack } from './wire.ts';
+import { ACK, AWARE, FILE, FULL, SAVE, UPDATE, VERSION, bytes, pack } from './wire.ts';
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest();
 
@@ -31,6 +31,13 @@ export class Host {
     this.left = (p) => { removeAwarenessStates(this.aware, [...(ids.get(p) ?? [])], null); ids.delete(p); };
   }
   private left: (p: WebSocket) => void;
+  /** Writes the database. Throws if it cannot. */
+  onSave: () => void = () => {};
+  savedAt = 0;
+  /** The database was written: everybody hears it. */
+  saved(at: number) { this.savedAt = at; this.send(this.when()); }
+  /** As an age: the clocks of two computers differ. */
+  private when(answer: { yours?: boolean; bad?: string } = {}) { return pack(SAVE, new TextEncoder().encode(JSON.stringify({ ago: this.savedAt ? Date.now() - this.savedAt : null, ...answer }))); }
   get count() { return this.peers.size; }
   private send(m: Uint8Array, except?: unknown) { for (const p of this.peers) if (p !== except && p.readyState === 1) p.send(m); }
   /** Tells everybody that a file can be fetched. */
@@ -71,9 +78,10 @@ export class Host {
       try {
         if (m[0] === UPDATE) { Y.applyUpdate(this.doc, data, p); p.send(pack(ACK)); }
         else if (m[0] === AWARE) applyAwarenessUpdate(this.aware, data, p);
+        else if (m[0] === SAVE) { let bad: string | undefined; try { this.onSave(); } catch (e) { bad = (e as Error).message; } p.send(this.when({ yours: true, bad })); }
       } catch { p.close(1007); }
     });
-    p.send(pack(FULL, Y.encodeStateAsUpdate(this.doc)));
+    p.send(pack(FULL, Y.encodeStateAsUpdate(this.doc))); p.send(this.when());
     const here = [...this.aware.getStates().keys()];
     if (here.length) p.send(pack(AWARE, encodeAwarenessUpdate(this.aware, here)));
   }

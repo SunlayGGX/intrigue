@@ -2,13 +2,20 @@
 // Rows are never removed, only marked `gone`, so that a deletion can always be undone or argued about after a merge.
 import * as Y from 'yjs';
 
-export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'pins', 'comments', 'conflicts'] as const;
+export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'sheets', 'items', 'pins', 'comments', 'conflicts'] as const;
 export type Table = (typeof TABLES)[number];
 
 interface Row { id: string; story: string; gone?: number }
-interface Page extends Row { title: string; hook: string; ord: number; cover?: string; at?: number; by?: string }
+/** What a page says about a character: comes and stays, is here for the last time, or is not here any more. A location only knows `in`. */
+export type Move = 'in' | 'last' | 'out';
+interface Page extends Row {
+  title: string; hook: string; ord: number; cover?: string; at?: number; by?: string;
+  /** One field for each character or location, so that two people can add different ones at the same time. */
+  [link: `@${string}`]: Move | undefined;
+}
+export const linkTo = (sheet: string) => `@${sheet}` as const;
 export type Story = Page;
-export type Chapter = Page;
+export interface Chapter extends Page { /** Not a real chapter: what happened before the story starts. It has no sections and no number. */ before?: boolean }
 export interface Section extends Page { tint: number; /** None in stories from before chapters: such a section comes first. */ chapter?: string }
 export interface Scene extends Page {
   section: string;
@@ -21,11 +28,17 @@ export interface Scene extends Page {
   /** Tension, 1 to 5. */
   heat: number;
   tags: string[];
+  /** Why it matters, in one line. */
+  why?: string;
   /** The question put to the player; the answers are the rows of `options`. */
   ask?: string;
   /** Options that lead here. Several of one choice: any of them. Several choices: one of each. */
   onlyIf: string[];
 }
+/** What is true for the whole story: somebody, some place, or a side note such as what the group is after. */
+export interface Sheet extends Page { kind: 'character' | 'location' | 'note'; tint: number; /** Of a location: town, dungeon, safe area… */ tags?: string[]; /** Of a character: pseudonyms, nicknames, false names. */ aka?: string[] }
+/** A short line on a page: something to find in a location, such as a save point, or something that the player learns in a scene. */
+export interface ListItem extends Row { on: string; label: string; detail: string; ord: number; /** What the player learns comes with a tutorial. */ tutorial?: boolean }
 export interface Option extends Row { scene: string; label: string; effect: string; ord: number }
 export interface Pole extends Row { name: string; at: number; help: string }
 export type Job = 'all' | 'art' | 'level' | 'sound';
@@ -37,12 +50,12 @@ export interface Pin extends Row {
 }
 export interface Comment extends Row { on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
 export interface Conflict extends Row { table: Table; row: string; field: string; mine: unknown; theirs: unknown; by: string; at: number }
-export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; pins: Pin; comments: Comment; conflicts: Conflict }
+export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; items: ListItem; pins: Pin; comments: Comment; conflicts: Conflict }
 export type Data = { [T in Table]: Map<string, Rows[T]> };
 
 export const JOBS: Record<Job, string> = { all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
-/** The tables of pages, from the largest to the smallest: a story has chapters, of sections, of scenes. Their rows have a rich text `body`. */
-export const PAGES = ['stories', 'chapters', 'sections', 'scenes'] as const;
+/** The tables of pages, from the largest to the smallest: a story has chapters, of sections, of scenes. Then its sheets. Their rows have a rich text `body`. */
+export const PAGES = ['stories', 'chapters', 'sections', 'scenes', 'sheets'] as const;
 export const hasBody = (t: Table) => (PAGES as readonly Table[]).includes(t);
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
@@ -78,7 +91,9 @@ export function readAll(doc: Y.Doc): Data {
 const byOrd = (a: { ord: number; id: string }, b: { ord: number; id: string }) => a.ord - b.ord || (a.id < b.id ? -1 : 1);
 const list = <R extends Row>(m: Map<string, R>, keep: (r: R) => boolean) => [...m.values()].filter((r) => !r.gone && keep(r));
 export const storiesOf = (d: Data) => list(d.stories, () => true).sort(byOrd);
-export const chaptersOf = (d: Data, story: string) => list(d.chapters, (c) => c.story === story).sort(byOrd);
+export const chaptersOf = (d: Data, story: string) => list(d.chapters, (c) => c.story === story && !c.before).sort(byOrd);
+/** What happened before the story: one page, or several if two people wrote one while apart. */
+export const contextOf = (d: Data, story: string) => list(d.chapters, (c) => c.story === story && !!c.before).sort(byOrd);
 const homeOf = (d: Data, s: Section) => (s.chapter && d.chapters.has(s.chapter) ? s.chapter : undefined);
 /** The sections of a chapter, or those outside of any chapter. */
 export const sectionsIn = (d: Data, story: string, chapter?: string) => list(d.sections, (s) => s.story === story && homeOf(d, s) === chapter).sort(byOrd);
@@ -90,8 +105,8 @@ export function scenesOf(d: Data, id: string): Scene[] {
   const c = d.chapters.get(id);
   return d.sections.has(id) ? scenesIn(d, id) : (c ? sectionsIn(d, c.story, id) : sectionsOf(d, id)).flatMap((s) => scenesIn(d, s.id));
 }
-export type PageRow = (Story | Chapter | Section | Scene) & { tint?: number };
-export const pageOf = (d: Data, id: string): PageRow | undefined => d.scenes.get(id) ?? d.sections.get(id) ?? d.chapters.get(id) ?? d.stories.get(id);
+export type PageRow = (Story | Chapter | Section | Scene | Sheet) & { tint?: number };
+export const pageOf = (d: Data, id: string): PageRow | undefined => d.scenes.get(id) ?? d.sections.get(id) ?? d.chapters.get(id) ?? d.sheets.get(id) ?? d.stories.get(id);
 /** What a page is in, from the closest to the story itself. */
 export function around(d: Data, id: string): PageRow[] {
   const p = pageOf(d, id), up = !p || p.id === p.story ? undefined : 'section' in p ? p.section : (d.sections.has(id) && homeOf(d, p as Section)) || p.story, row = up && pageOf(d, up);
@@ -102,9 +117,11 @@ export const isLive = (d: Data, id: string) => { const p = pageOf(d, id); return
 /** The chapter that a page is, or is in. */
 export const chapterOf = (d: Data, id: string) => [id, ...around(d, id).map((p) => p.id)].map((x) => d.chapters.get(x)).find(Boolean);
 /** Chapters are numbered by their place, whatever their title. */
-export const chapterNumber = (d: Data, c: Chapter) => `Chapter ${chaptersOf(d, c.story).findIndex((x) => x.id === c.id) + 1}`;
+export const chapterNumber = (d: Data, c: Chapter) => c.before ? 'Before the story' : `Chapter ${chaptersOf(d, c.story).findIndex((x) => x.id === c.id) + 1}`;
 export const optionsOf = (d: Data, scene: string) => list(d.options, (o) => o.scene === scene).sort(byOrd);
 export const polesOf = (d: Data, story: string) => list(d.poles, (p) => p.story === story).sort((a, b) => a.at - b.at);
+export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort(byOrd);
+export const itemsOf = (d: Data, on: string) => list(d.items, (f) => f.on === on).sort(byOrd);
 export const pinsOf = (d: Data, on: string) => list(d.pins, (p) => p.on === on).sort(byOrd);
 export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on).sort((a, b) => a.at - b.at);
 export const conflictsOf = (d: Data, story: string) => list(d.conflicts, (c) => c.story === story);

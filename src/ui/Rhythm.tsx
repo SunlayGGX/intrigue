@@ -1,6 +1,7 @@
 // The shape of the story: tension drawn like a canvas over its tentpoles, and the places where it sags.
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { CircleDashed, Tent } from 'lucide-react';
+import { isThere } from '../core/cast.ts';
 import { structure } from '../core/flow.ts';
 import { chapterOf, coverOf, type Chapter } from '../core/model.ts';
 import { Item, Menu, Pic, cx } from './bits.tsx';
@@ -13,7 +14,7 @@ const TOP = 104, HIGH = 250, FOOT = TOP + HIGH;
 const yOf = (heat: number) => FOOT - 26 - ((heat - 1) / 4) * (HIGH - 50);
 
 export function Rhythm() {
-  const d = useData(), u = useUi(), { scenes, held, gaps } = structure(d, u.story), box = useRef<HTMLDivElement>(null), [room, setRoom] = useState(900), [drag, setDrag] = useState<{ id: string; heat: number } | null>(null);
+  const d = useData(), u = useUi(), { scenes, held, gaps } = structure(d, u.story), box = useRef<HTMLDivElement>(null), [room, setRoom] = useState(900), [drag, setDrag] = useState<{ id: string; heat: number } | null>(null), star = d.sheets.get(u.page);
   useLayoutEffect(() => { const o = new ResizeObserver(([e]) => setRoom(e.contentRect.width)); o.observe(box.current!); return () => o.disconnect(); }, []);
   const step = Math.max(84, Math.min(180, (room - 80) / Math.max(1, scenes.length))), wide = Math.max(room - 2, step * scenes.length + 80), x = (i: number) => 40 + step * (i + 0.5), heat = (i: number) => (drag?.id === scenes[i].id ? drag.heat : scenes[i].heat);
   const pts = scenes.map((_, i) => [x(i), yOf(heat(i))]);
@@ -40,7 +41,7 @@ export function Rhythm() {
         return <div key={h.pole.id} className={cx('pole-tag', i < 0 && 'missing', h.early && 'early')} style={{ left: px, top: k % 2 ? 58 : 14 }}>{h.scene ? <button onClick={() => go({ page: h.scene!.id })} title={`${h.pole.help} ${off ? `Usually around ${Math.round(h.pole.at * 100)}% of the story, here ${Math.round(h.at! * 100)}%.` : ''}`}><Tent size={13} />{h.pole.name}{off && <small>{Math.round(h.at! * 100)}%, usually {Math.round(h.pole.at * 100)}%</small>}</button>
           : <Menu className="" title={h.pole.help} button={<><Tent size={13} />{h.pole.name}<small>Pick a scene</small></>}><p className="hint pad">{h.pole.help}</p>{scenes.filter((s) => !s.pole).map((s) => <Item key={s.id} onClick={() => setPole(s.id, h.pole.id)}>{titleOf(s)}</Item>)}</Menu>}</div>; })}</div>
       {runs.some((r) => r.chapter) && <div className="strip runs" style={{ paddingLeft: 40 }}>{runs.map((r, i) => <button key={i} disabled={!r.chapter} style={{ width: step * r.n - 8 }} onContextMenu={r.chapter && menuFor(r.chapter.id)} onClick={() => go({ page: r.chapter!.id, side: true })}>{r.chapter && chapterName(d, r.chapter)}</button>)}</div>}
-      <div className="strip" style={{ paddingLeft: 40 }}>{scenes.map((s) => { const c = coverOf(d, s); return <button key={s.id} data-tint={d.sections.get(s.section)?.tint} className={cx('mini', s.id === u.page && 'on', s.kind)} style={{ width: step - 8 }} onContextMenu={menuFor(s.id)} onClick={() => go({ page: s.id, side: true })} onDoubleClick={() => go({ page: s.id, view: 'page' })}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : <span className="pic none">{s.kind === 'gap' && <CircleDashed size={18} />}</span>}<b>{titleOf(s)}</b></button>; })}</div>
+      <div className="strip" style={{ paddingLeft: 40 }}>{scenes.map((s) => { const c = coverOf(d, s); return <button key={s.id} data-tint={d.sections.get(s.section)?.tint} className={cx('mini', s.id === u.page && 'on', s.kind, star && star.kind !== 'note' && !isThere(d, star.id, s.id) && 'away')} style={{ width: step - 8 }} onContextMenu={menuFor(s.id)} onClick={() => go({ page: s.id, side: true })} onDoubleClick={() => go({ page: s.id, view: 'page' })}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : <span className="pic none">{s.kind === 'gap' && <CircleDashed size={18} />}</span>}<b>{titleOf(s)}</b></button>; })}</div>
     </div>}</div>
     <section className="sags"><h2>{gaps.length ? 'Where the story sags' : 'Nothing sags'}</h2>{gaps.length ? <ul>{gaps.map((g, i) => <li key={i}>{g.scene ? <button onClick={() => go({ page: g.scene, side: true })}><CircleDashed size={15} />{g.text}</button> : <span>{g.pole ? <Tent size={15} /> : <CircleDashed size={15} />}{g.text}</span>}</li>)}</ul> : <p>Every tentpole has its scene, in order, and no gap is left open.</p>}<button className="btn quiet" onClick={() => go({ panel: 'poles' })}><Tent size={16} />Edit the tentpoles</button></section>
   </div>;

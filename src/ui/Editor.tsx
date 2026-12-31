@@ -11,6 +11,7 @@ import type * as Y from 'yjs';
 import { newId, optionsOf, scenesOf } from '../core/model.ts';
 import { Picture, Speech, Variant, extensions } from '../core/schema.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { names, remark as markNames, useNames } from './Names.tsx';
 import { whenLabel } from './Prose.tsx';
 import { aware, keepFile, me, pickFiles, toast, touched, undo, useData, useUi } from './store.ts';
 
@@ -22,7 +23,7 @@ function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNod
   </NodeViewWrapper>;
 }
 function SpeechView({ node, updateAttributes, editor }: NodeViewProps) {
-  return <NodeViewWrapper className="speech"><input value={node.attrs.who} placeholder="WHO" aria-label="Who speaks" contentEditable={false} size={Math.max(4, node.attrs.who.length)} onChange={(e) => updateAttributes({ who: e.target.value.toUpperCase() })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor.commands.focus(); } e.stopPropagation(); }} /><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
+  return <NodeViewWrapper className="speech"><input spellCheck={false} value={node.attrs.who} placeholder="WHO" aria-label="Who speaks" contentEditable={false} size={Math.max(4, node.attrs.who.length)} onChange={(e) => updateAttributes({ who: e.target.value.toUpperCase() })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor.commands.focus(); } e.stopPropagation(); }} /><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
 }
 function VariantView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const d = useData(), when = node.attrs.when as string[];
@@ -52,13 +53,13 @@ function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
   const picture = async () => { for (const f of await pickFiles()) try { c().insertContent({ type: 'picture', attrs: { ...(await keepFile(f)), text: '' } }).run(); } catch (e) { toast((e as Error).message, true); } };
   const b = (icon: typeof Bold, label: string, name: string, run: () => void) => <IconButton icon={icon} size={16} label={label} on={is(name)} onClick={run} />;
   return <div className="tools" role="toolbar" aria-label="Text format" onMouseDown={(e) => { if ((e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('[popover]')) e.preventDefault(); }}>
-    <Menu className="pick" button={<>{kind}<ChevronDown size={14} /></>} label="Paragraph style">
+    <Menu className="pick" button={<><span>{kind}</span><ChevronDown size={14} /></>} label="Paragraph style">
       <Item on={kind === 'Text'} onClick={() => c().clearNodes().setParagraph().run()}>Text</Item>
       {([1, 2, 3] as const).map((level) => <Item key={level} on={is('heading', { level })} onClick={() => c().setHeading({ level }).run()}><b style={{ fontSize: 22 - level * 3 }}>{['Title', 'Heading', 'Small heading'][level - 1]}</b></Item>)}
       <Item on={is('speech')} hint="/Mira: …" onClick={() => c().setNode('speech').run()}>Dialogue</Item>
       <Item on={is('blockquote')} onClick={() => c().toggleBlockquote().run()}>Quote</Item>
     </Menu>
-    <Menu className="pick" button={<>{font}<ChevronDown size={14} /></>} label="Font">{FONTS.map(([name, f]) => <Item key={f} on={look.fontFamily?.includes(f)} onClick={() => c().setFontFamily(`'${f}'`).run()}><span style={{ fontFamily: `'${f}'` }}>{name}</span></Item>)}<hr /><Item onClick={() => c().unsetFontFamily().run()}>Default font</Item></Menu>
+    <Menu className="pick" button={<><span>{font}</span><ChevronDown size={14} /></>} label="Font">{FONTS.map(([name, f]) => <Item key={f} on={look.fontFamily?.includes(f)} onClick={() => c().setFontFamily(`'${f}'`).run()}><span style={{ fontFamily: `'${f}'` }}>{name}</span></Item>)}<hr /><Item onClick={() => c().unsetFontFamily().run()}>Default font</Item></Menu>
     <Menu className="pick" button={<>{parseInt(look.fontSize) || 'Size'}<ChevronDown size={14} /></>} label="Font size">{SIZES.map((s) => <Item key={s} on={look.fontSize === s} onClick={() => c().setFontSize(s).run()}>{parseInt(s)}</Item>)}<hr /><Item onClick={() => c().unsetFontSize().run()}>Default size</Item></Menu>
     <i />
     {b(Bold, 'Bold (Ctrl+B)', 'bold', () => c().toggleBold().run())}{b(Italic, 'Italic (Ctrl+I)', 'italic', () => c().toggleItalic().run())}{b(Underline, 'Underline (Ctrl+U)', 'underline', () => c().toggleUnderline().run())}{b(Strikethrough, 'Strikethrough', 'strike', () => c().toggleStrike().run())}
@@ -79,8 +80,8 @@ function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
 
 const caret = (user: Record<string, string>) => { const c = document.createElement('span'), l = document.createElement('span'); c.className = 'caret'; c.style.borderColor = l.style.background = user.color; l.textContent = user.name; c.append(l); return c; };
 
-export function Editor({ id, body, onRemark, onPick, focus, after }: { id: string; body: Y.XmlFragment; /** Words selected for a comment: its id, and the words. */ onRemark(id: string, quote: string): void; onPick(remark: string): void; focus: string; after?: ReactNode }) {
-  const pick = useRef(onPick), soon = useRef(0); pick.current = onPick;
+export function Editor({ id, body, onRemark, onPick, focus, after, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; /** Words selected for a comment: its id, and the words. */ onRemark(id: string, quote: string): void; onPick(remark: string): void; focus: string; after?: ReactNode }) {
+  const pick = useRef(onPick), soon = useRef(0), find = useNames(id), named = useRef(find); pick.current = onPick; named.current = find;
   // The history belongs to the window: take back the listeners that this editor adds to it.
   const before = useMemo(() => new Set((undo as unknown as { _observers: Map<string, Set<unknown>> })._observers.get('stack-item-added')), []);
   useEffect(() => () => { const l = (undo as unknown as { _observers: Map<string, Set<never>> })._observers.get('stack-item-added'); for (const f of [...(l ?? [])]) if (!before.has(f)) undo.off('stack-item-added', f); }, [before]);
@@ -89,7 +90,8 @@ export function Editor({ id, body, onRemark, onPick, focus, after }: { id: strin
       ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
       Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
       CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
-      Placeholder.configure({ placeholder: 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
+      Placeholder.configure({ placeholder: hint ?? 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
+      names(named),
       Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
     ],
     editorProps: {
@@ -104,6 +106,7 @@ export function Editor({ id, body, onRemark, onPick, focus, after }: { id: strin
     return true;
   }
   useEffect(() => { if (focus) document.querySelector(`[data-remark="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focus, editor]);
+  useEffect(() => { if (editor && !editor.isDestroyed) markNames(editor.view); }, [editor, find]);
   if (!editor) return null;
   const remark = () => { const { from, to } = editor.state.selection, quote = editor.state.doc.textBetween(from, to, ' ').slice(0, 200), r = newId(); if (!quote.trim()) return; editor.chain().setMark('remark', { id: r }).run(); onRemark(r, quote); };
   return <div className="editor"><style>{focus ? `[data-remark="${CSS.escape(focus)}"] { background: var(--thread-soft); }` : ''}</style><Tools editor={editor} onRemark={remark} /><EditorContent editor={editor} />{after}</div>;

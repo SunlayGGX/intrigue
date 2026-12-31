@@ -5,9 +5,11 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwareness
 import * as Y from 'yjs';
 import type { Bridge, Net, Prefs } from '../core/bridge.ts';
 import { readBody, settle, type Json } from '../core/merge.ts';
+import { moveFor } from '../core/cast.ts';
 import * as M from '../core/model.ts';
 import { schema } from '../core/schema.ts';
-import { countWords, minutes, optionsIn, plainText } from '../core/text.ts';
+import { called } from '../core/names.ts';
+import { countWords, minutes, optionsIn, plainText, speakers } from '../core/text.ts';
 
 export const bridge = (window as unknown as { bridge: Bridge }).bridge;
 export const doc = new Y.Doc(), aware = new Awareness(doc);
@@ -28,24 +30,24 @@ export const useNight = (on: boolean) => useEffect(() => { if (!on) return; nigh
 export type View = 'map' | 'rhythm' | 'page';
 export type Tab = 'about' | 'notes' | 'comments';
 export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles' | 'read' | 'board';
-export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** A comment or pin to bring into view. */ focus: string }
-export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', focus: '' });
+export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** Characters, locations and notes are open beside the reader. */ beside: boolean; /** A comment or pin to bring into view. */ focus: string }
+export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', beside: false, focus: '' });
 export const useUi = () => useCell(ui);
 export const go = (p: Partial<Ui>) => { const v = { ...ui.value, ...p }; if (p.page && p.page !== ui.value.page && !('focus' in p)) v.focus = ''; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
 
 export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'system', seen: {} });
 export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
 export const me = (): M.Me => ({ name: prefs.value.name || 'Someone', color: prefs.value.color });
-export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0 });
+export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0, savedAt: 0, unsaved: false });
 export const about = { version: '', updated: '' };
 
 // ---- Data. Rows are read once and kept until they change; texts are read when somebody asks. ----
 const data = new Cell<M.Data>(M.emptyData());
 export const now = () => data.value;
 export const useData = () => useCell(data);
-export interface Digest { json: Json; text: string; words: number; options: string[]; pictures: { file: string; kind: string; text: string }[] }
+export interface Digest { json: Json; text: string; words: number; options: string[]; /** Who speaks in it. */ who: string[]; pictures: { file: string; kind: string; text: string }[] }
 const digests = new Map<string, Digest>(), texts = new Cell(0);
-const NONE: Digest = { json: { type: 'doc' }, text: '', words: 0, options: [], pictures: [] };
+const NONE: Digest = { json: { type: 'doc' }, text: '', words: 0, options: [], who: [], pictures: [] };
 export const tableOf = (id: string): M.Table | null => M.PAGES.find((t) => M.table(doc, t).has(id)) ?? null;
 export const bodyFor = (id: string) => { const t = tableOf(id); return t ? M.bodyOf(doc, t, id) : undefined; };
 export function digest(id: string): Digest {
@@ -54,7 +56,7 @@ export function digest(id: string): Digest {
     const f = bodyFor(id); if (!f) return NONE;
     const json = readBody(f), text = plainText(json);
     const pictures = (json.content ?? []).filter((n) => n.type === 'picture').map((n) => n.attrs as unknown as Digest['pictures'][number]);
-    digests.set(id, d = { json, text, words: countWords(text), options: optionsIn(json), pictures });
+    digests.set(id, d = { json, text, words: countWords(text), options: optionsIn(json), who: speakers(json), pictures });
   }
   return d;
 }
@@ -93,19 +95,20 @@ export const typing = (f: () => void) => doc.transact(f, LOCAL);
 export const stamp = () => ({ at: Date.now(), by: me().name });
 
 export const rowOf = M.pageOf;
-export const kindOfPage = (d: M.Data, id: string) => (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : d.chapters.has(id) ? 'chapter' : 'story');
-export function edit(id: string, p: Partial<M.Scene & M.Section>, typed = false) {
+export const kindOfPage = (d: M.Data, id: string) => d.sheets.get(id)?.kind ?? (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : d.chapters.has(id) ? (d.chapters.get(id)!.before ? 'context' : 'chapter') : 'story');
+export function edit(id: string, p: Partial<M.Scene & M.Section & Pick<M.Sheet, 'aka'>>, typed = false) {
   const t = tableOf(id); if (t) (typed ? typing : act)(() => M.patch(doc, t, id, { ...p, ...stamp() } as never));
 }
 /** The text of a page changed: say when and by whom, outside of the history. */
 export const touched = (id: string) => { const t = tableOf(id); if (t) doc.transact(() => M.patch(doc, t, id, stamp() as never), 'stamp'); };
 
 export function addScene(section: string, index: number, more: Partial<M.Scene> = {}): string {
-  const s = now().sections.get(section)!, rows = M.scenesIn(now(), section);
-  return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...more }));
+  const d = now(), s = d.sections.get(section)!, rows = M.scenesIn(d, section), all = M.sectionsOf(d, s.story);
+  const last = rows[index - 1] ?? all.slice(0, all.findIndex((x) => x.id === section)).flatMap((x) => M.scenesIn(d, x.id)).at(-1); // it goes on at the tension of the scene before it
+  return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...(last && { heat: last.heat }), ...more }));
 }
 /** A new section at the end of a chapter: the one looked at, else the last one. */
-export function addSection(story: string, chapter = (M.chapterOf(now(), ui.value.page) ?? M.chaptersOf(now(), story).at(-1))?.id): string {
+export function addSection(story: string, chapter = [M.chapterOf(now(), ui.value.page), M.chaptersOf(now(), story).at(-1)].find((c) => c && !c.before)?.id): string {
   const rows = M.sectionsIn(now(), story, chapter);
   return act(() => M.insert(doc, 'sections', { story, chapter, title: '', hook: '', ord: ordFor('sections', rows, rows.length), tint: M.sectionsOf(now(), story).length % 8, ...stamp() }));
 }
@@ -118,6 +121,20 @@ export function addChapter(story: string, from?: string): string {
     return id;
   });
 }
+/** The page about what happened before the story. */
+export const addContext = (story: string) => act(() => M.insert(doc, 'chapters', { story, before: true, title: '', hook: '', ord: 0, ...stamp() }));
+/** A new character, location or side note, at the end of its list. */
+export function addSheet(kind: M.Sheet['kind'], title = ''): string {
+  const { story } = ui.value, all = M.sheetsOf(now(), story, kind);
+  return act(() => M.insert(doc, 'sheets', { story, kind, title, hook: '', ord: (all.at(-1)?.ord ?? 0) + 1, tint: all.length % 8, ...stamp() }));
+}
+/** Says who is on a page, or where it takes place. */
+export const link = (page: string, sheet: string, to: M.Move) => edit(page, { [M.linkTo(sheet)]: moveFor(now(), page, sheet, to) });
+/** The same, by any of its names: the sheet is made if there is none yet. */
+export const linkName = (page: string, kind: M.Sheet['kind'], name: string) => act(() => link(page, called(now(), ui.value.story, kind, name) ?? addSheet(kind, name.trim()), 'in'));
+/** Closes chapters and sections of the outline, or opens sheets in place. Only for this person. */
+export const keep = (list: 'folded' | 'open', ids: string[], on: boolean) => setPrefs({ [list]: [...(prefs.value[list] ?? []).filter((x) => !ids.includes(x)), ...(on ? ids : [])] });
+
 const ordFor = (t: M.Table, rows: { id: string; ord: number }[], index: number) => M.ordAt(rows, index, (id, ord) => M.patch(doc, t, id, { ord } as never));
 /** Puts a row at `index` among `all`, the rows of the place it goes to. */
 function move(t: M.Table, id: string, all: { id: string; ord: number }[], index: number, to: object = {}) {
@@ -126,6 +143,7 @@ function move(t: M.Table, id: string, all: { id: string; ord: number }[], index:
 }
 export const moveScene = (id: string, section: string, index: number) => move('scenes', id, M.scenesIn(now(), section), index, { section });
 export const moveSection = (id: string, chapter: string | undefined, index: number) => move('sections', id, M.sectionsIn(now(), now().sections.get(id)!.story, chapter), index, { chapter });
+export const moveSheet = (id: string, index: number) => { const s = now().sheets.get(id)!; move('sheets', id, M.sheetsOf(now(), s.story, s.kind), index); };
 export const moveChapter = (id: string, index: number) => move('chapters', id, M.chaptersOf(now(), now().chapters.get(id)!.story), index);
 
 export function remove(t: M.Table, id: string) { act(() => M.patch(doc, t, id, { gone: Date.now() } as never)); stepOut(id); }
@@ -141,7 +159,12 @@ export function erase(id: string) {
 /** Deletes only the chapter. Its sections keep their place in the story: at the end of the chapter before it, or outside of any chapter. */
 export function ungroup(id: string) {
   const c = now().chapters.get(id)!, all = M.chaptersOf(now(), c.story), to = all[all.indexOf(c) - 1]?.id, last = M.sectionsIn(now(), c.story, to).at(-1)?.ord ?? 0;
-  act(() => { M.sectionsIn(now(), c.story, id).forEach((s, i) => M.patch(doc, 'sections', s.id, { chapter: to, ord: last + 1 + i })); M.patch(doc, 'chapters', id, { gone: Date.now() }); });
+  const own = M.sectionsIn(now(), c.story, id), links = Object.entries(c).filter(([k]) => k[0] === '@') as [`@${string}`, M.Move][];
+  act(() => {
+    own.forEach((s, i) => M.patch(doc, 'sections', s.id, { chapter: to, ord: last + 1 + i })); M.patch(doc, 'chapters', id, { gone: Date.now() });
+    // Who came with the chapter comes with its first section, and leaves with its last one.
+    for (const [k, v] of links) { const a = own[0], z = own.at(-1); if (a && !a[k]) M.patch(doc, 'sections', a.id, { [k]: v === 'last' && a !== z ? 'in' : v }); if (z && v === 'last' && a !== z && !z[k]) M.patch(doc, 'sections', z.id, { [k]: v }); }
+  });
   stepOut(id); toast('The chapter was deleted, its sections stay.', false, true);
 }
 /** Brings back a deleted page, and what it was in. */
@@ -182,6 +205,8 @@ export const markSeen = (...ids: string[]) => { const p = prefs.value, fresh = i
 // ---- Messages at the bottom of the window ----
 export const toasts = new Cell<{ id: number; text: string; bad?: boolean; undo?: boolean }[]>([]);
 export function toast(text: string, bad = false, undoable = false) { const id = Math.random(); toasts.set([...toasts.value.slice(-2), { id, text, bad, undo: undoable }]); setTimeout(() => toasts.set(toasts.value.filter((t) => t.id !== id)), bad ? 9000 : 5000); }
+
+export const saveNow = () => bridge.saveNow().then((where) => toast(net.value.role === 'server' ? 'Saved.' : where === 'server' ? 'The server saved your work.' : net.value.link?.joined ? 'Saved on this computer. The server gets it as soon as it is connected.' : 'Saved on this computer.'), (e: Error) => toast(e.message, true));
 
 // ---- The other computers ----
 /** Files that just arrived, for pictures that were waiting. */
