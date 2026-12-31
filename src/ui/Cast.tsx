@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
 import { coverOf, itemsOf, insert, linkTo, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
-import { bare, called } from '../core/names.ts';
+import { LAST, MIDDLE, bare, called, fullName } from '../core/names.ts';
 import { many } from '../core/text.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
@@ -27,8 +27,8 @@ const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ?
 
 /** A sheet at a glance, on top of its menu. */
 export function Glance({ s }: { s: Sheet }) {
-  const items = itemsOf(useData(), s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail) : [], text = digest(s.id).text.trim(); useTexts();
-  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
+  const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(); useTexts();
+  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
 }
 export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
 
@@ -78,17 +78,19 @@ export function Tags({ id, tags, known, hint, read, as = 'tags' }: { id: string;
   return <div className="tags">{tags.map((t) => <span key={t} className="tag">{word(t)}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={{ aka: 'Add another name', titles: 'Add a title', tags: 'Add a tag' }[as]} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist>{told}</div>;
 }
 /** What can be known of a character in a word or two, and an example of it. */
-const TRAITS: [label: string, hint: string][] = [['Age', '34'], ['Birthday', 'First day of winter'], ['Gender', 'Woman, man…'], ['Race', 'Human, elf…'], ['Origin', 'The valley'], ['Occupation', 'Mechanic'], ['Height', '1.70 m'], ['Weight', '65 kg'], ['Build', 'Thin, broad shoulders…'], ['Measurements', 'Chest, waist, shoes…'], ['Eyes', 'Green'], ['Hair', 'Black, in a bun'], ['Skin', 'Tanned, a scar…']];
+const TRAITS: [label: string, hint: string][] = [[MIDDLE, 'Rarely used'], [LAST, 'Family name'], ['Age', '34'], ['Birthday', 'First day of winter'], ['Gender', 'Woman, man…'], ['Race', 'Human, elf…'], ['Origin', 'The valley'], ['Occupation', 'Mechanic'], ['Height', '1.70 m'], ['Weight', '65 kg'], ['Build', 'Thin, broad shoulders…'], ['Measurements', 'Chest, waist, shoes…'], ['Eyes', 'Green'], ['Hair', 'Black, in a bun'], ['Skin', 'Tanned, a scar…']];
+/** Their order, and the last one: more is a detail of somebody's own. The names came later, in front of the age, which has always been 1. */
+const place = (i: number) => i - 1, PLACES = place(TRAITS.length - 1), isName = (label: string) => label === MIDDLE || label === LAST;
 /** Who a character is on paper: a small box for each thing that is known, and none for the others. */
 function Traits({ s, read }: { s: Sheet; read?: boolean }) {
   const d = useData(), list = itemsOf(d, s.id), [last, setLast] = useState({ id: '', other: false }), say = (x: ListItem, c: Partial<ListItem>) => typing(() => { patch(doc, 'items', x.id, c); patch(doc, 'sheets', s.id, stamp()); });
   const add = (label: string, ord: number) => setLast({ id: act(() => insert(doc, 'items', { story: s.story, on: s.id, label, detail: '', ord })), other: !label }), into = (id: string) => document.getElementById(`t${id}`)?.querySelector<HTMLElement>('.known')?.focus();
-  if (read) return <div className="traits">{list.filter((x) => x.detail).map((x) => <div key={x.id} className="trait"><small><Told text={x.label} of={`${x.id}.label`} bare /></small><Told text={x.detail} of={`${x.id}.detail`} /></div>)}</div>;
+  if (read) return <div className="traits">{list.filter((x) => x.detail).map((x) => <div key={x.id} className="trait"><small><Told text={x.label} of={`${x.id}.label`} bare /></small><Told text={x.detail} of={`${x.id}.detail`} bare={isName(x.label)} /></div>)}</div>;
   return <div className="traits">{list.map((x) => <div key={x.id} id={`t${x.id}`} className="trait">
-    {x.ord > TRAITS.length ? <Field of={`${x.id}.label`} className="label" value={x.label} label="What is it?" autoFocus={last.id === x.id && last.other} onChange={(label) => say(x, { label })} onEnter={() => into(x.id)} /> : <small>{x.label}</small>}
-    <Field of={`${x.id}.detail`} className="known" value={x.detail} label={x.label || 'Answer'} placeholder={TRAITS.find(([t]) => t === x.label)?.[1] ?? '…'} autoFocus={last.id === x.id && !last.other} onChange={(detail) => say(x, { detail })} />
+    {x.ord > PLACES ? <Field of={`${x.id}.label`} className="label" value={x.label} label="What is it?" autoFocus={last.id === x.id && last.other} onChange={(label) => say(x, { label })} onEnter={() => into(x.id)} /> : <small>{x.label}</small>}
+    <Field of={`${x.id}.detail`} className="known" name={isName(x.label)} value={x.detail} label={x.label || 'Answer'} placeholder={TRAITS.find(([t]) => t === x.label)?.[1] ?? '…'} autoFocus={last.id === x.id && !last.other} onChange={(detail) => say(x, { detail })} />
     {!x.detail && <IconButton icon={X} size={13} label={`Remove ${x.label || 'this detail'}`} onClick={() => remove('items', x.id)} />}</div>)}
-    <Menu className={list.length ? 'icon' : 'btn quiet'} label="Add to the identity" button={list.length ? <Plus size={16} /> : <><IdCard size={16} />Age, race, height…</>}>{TRAITS.map(([t], i) => !list.some((x) => x.label === t) && <Item key={t} onClick={() => add(t, i + 1)}>{t}</Item>)}<hr /><Item icon={Plus} onClick={() => add('', Math.max(TRAITS.length, ...list.map((x) => x.ord)) + 1)}>Something else</Item></Menu></div>;
+    <Menu className={list.length ? 'icon' : 'btn quiet'} label="Add to the identity" button={list.length ? <Plus size={16} /> : <><IdCard size={16} />Last name, age, race…</>}>{TRAITS.map(([t], i) => !list.some((x) => x.label === t) && <Item key={t} onClick={() => add(t, place(i))}>{t}</Item>)}<hr /><Item icon={Plus} onClick={() => add('', Math.max(PLACES, ...list.map((x) => x.ord)) + 1)}>Something else</Item></Menu></div>;
 }
 const TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
 /** What a character would say, their titles, other names and identity. The forms of a word. Of a location: what kind of place it is, and what has to be found there. */

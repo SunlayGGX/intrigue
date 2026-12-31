@@ -7,7 +7,7 @@ import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
 import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, isLive, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
-import { called, finder } from '../src/core/names.ts';
+import { called, finder, fullName } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
 import { anchor, fold, isBlank, locate, nthOf, plainText, screens, speakers, wordsOf } from '../src/core/text.ts';
@@ -226,6 +226,15 @@ test('names in a text: pseudonyms, parts of a name, capitals, accents, and no gu
   assert.equal(search(d, 'ghost', () => '', f.story)[0].id, mira);
   insert(f.d, 'items', { story: f.story, on: f.a, label: 'Row a boat', detail: '', ord: 1, tutorial: true }); assert.deepEqual(search(readAll(f.d), 'tutorial', () => '', f.story).map((x) => x.id), [f.a], 'every scene with a tutorial');
   assert.deepEqual(finder(readAll(new Y.Doc()), 'x')('Anything'), []);
+});
+test('the middle and the last name of a character, from the identity', () => {
+  const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), who = (title: string, ...known: [string, string][]) => { const id = insert(d, 'sheets', { story, kind: 'character', title, hook: '', ord: 1, tint: 0 }); known.forEach(([label, detail], ord) => insert(d, 'items', { story, on: id, label, detail, ord })); return id; };
+  const noor = who('Noor', ['Middle name', 'Rose'], ['Last name', 'Haddad']), sami = who('Sami', ['Last name', 'Costa']), lea = who('Léa Costa', ['Last name', 'Costa'], ['Middle name', 'Ana']), max = who('Max', ['Last name', 'de la Cruz']), kim = who('Kim', ['Age', '9']);
+  const all = readAll(d), find = finder(all, story), in_ = (t: string) => find(t).map((x) => [t.slice(x.from, x.to), x.sheet]), forms = (id: string) => fullName(all, all.sheets.get(id)!).forms;
+  assert.deepEqual([noor, lea, max, kim].map(forms), [['Noor Rose Haddad', 'Noor Haddad'], ['Léa Ana Costa', 'Léa Costa'], ['Max de la Cruz'], []]);
+  assert.deepEqual(in_('Noor Rose Haddad, Noor Haddad, Haddad, a rose, Rose.'), [['Noor Rose Haddad', noor], ['Noor Haddad', noor], ['Haddad', noor]], 'a middle name alone is nobody');
+  assert.deepEqual(in_('Costa? Sami Costa and Lea Costa. De la Cruz.'), [['Sami Costa', sami], ['Lea Costa', lea], ['De la Cruz', max]], 'two people are called Costa');
+  assert.equal(called(all, story, 'character', 'HADDAD'), noor); assert.equal(search(all, 'noor haddad', () => '', story)[0].id, noor);
 });
 test('words of the glossary are found in every form, whatever their capitals', () => {
   const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), term = insert(d, 'sheets', { story, kind: 'term', title: 'Stormcaller', hook: 'Sings to the weather', aka: ['stormcallers', 'the singers'], ord: 1, tint: 0 });

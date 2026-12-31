@@ -55,7 +55,7 @@ export function Field({ of, value, onChange, placeholder, label, className, line
     return () => { view.current = null; v.destroy(); };
   }, []);
   useLayoutEffect(() => { const v = view.current!; if (wordsIn(v.state.doc) !== value) v.dispatch(put(v.state, value).setMeta('outside', true).setMeta('addToHistory', false)); }, [value]);
-  useEffect(() => { if (view.current && !name) remark(view.current); }, [find]);
+  useEffect(() => { if (view.current) remark(view.current); /* a name too: it is no typo any more */ }, [find]);
   useEffect(() => { const v = view.current; v?.dispatch(v.state.tr.setMeta(WHYS, true)); }, [whys]);
   useEffect(() => { if (whys.some((c) => c.id === focus)) ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focus]);
   useEffect(() => { const v = view.current; if (autoFocus && v) { v.dispatch(v.state.tr.setSelection(Selection.atEnd(v.state.doc))); v.focus(); } }, [autoFocus]);

@@ -6,7 +6,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { PanelRight } from 'lucide-react';
 import { isLive, sheetsOf, type Data } from '../core/model.ts';
-import { finder } from '../core/names.ts';
+import { finder, fullName } from '../core/names.ts';
 import { wordsOf } from '../core/text.ts';
 import { Item } from './bits.tsx';
 import { Glance, OpenIt } from './Cast.tsx';
@@ -17,7 +17,7 @@ export type Find = ReturnType<typeof finder>;
 /** Finds names in a text of the story. A new function only when somebody or some place is called differently. */
 export function useNames(self = ''): Find {
   const d = useData(), { story } = useUi();
-  if (last.sheets !== d.sheets || last.story !== story) { const key = JSON.stringify((['character', 'location', 'term'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka, s.titles])); last = { ...(key === last.key ? last : { all: new Map(), words: new Set((JSON.parse(key) as [string, string, string[]?, string[]?][]).flatMap(([, title, aka, titles]) => [title, ...(aka ?? []), ...(titles ?? [])]).flatMap(wordsOf).map((w) => w.word.toLowerCase())) }), sheets: d.sheets, story, key }; }
+  if (last.sheets !== d.sheets || last.story !== story) { const key = JSON.stringify((['character', 'location', 'term'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka, s.titles, s.kind === 'character' ? fullName(d, s) : undefined])); last = { ...(key === last.key ? last : { all: new Map(), words: new Set((JSON.parse(key) as [string, string, string[]?, string[]?, ReturnType<typeof fullName>?][]).flatMap(([, title, aka, titles, full]) => [title, ...(aka ?? []), ...(titles ?? []), ...(full?.forms ?? [])]).flatMap(wordsOf).map((w) => w.word.toLowerCase())) }), sheets: d.sheets, story, key }; }
   if (!last.all.has(self)) last.all.set(self, finder(d, story, self || undefined));
   return last.all.get(self)!;
 }
