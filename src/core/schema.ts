@@ -12,13 +12,14 @@ export const Picture = Node.create({
   renderHTML: ({ node: { attrs: a } }) => ['figure', { 'data-file': a.file, 'data-kind': a.kind, 'data-w': a.w, 'data-h': a.h }, a.text],
 });
 
-/** A line said by somebody. Typing "MIRA: " at the start of a paragraph makes one. */
+/** A line said by somebody. Typing "/Mira: " at the start of a paragraph makes one; without the slash it stays a text. */
+export const SAYS = /^\/(\p{L}[\p{L}\p{N} .'’()-]{0,30}): $/u;
 export const Speech = Node.create({
   name: 'speech', group: 'block', content: 'inline*', defining: true,
   addAttributes: () => ({ who: { default: '', parseHTML: (e) => e.getAttribute('data-who') ?? '', renderHTML: (a) => ({ 'data-who': a.who }) } }),
   parseHTML: () => [{ tag: 'p[data-who]', priority: 60 }],
   renderHTML: ({ HTMLAttributes }) => ['p', mergeAttributes(HTMLAttributes, { class: 'speech' }), 0],
-  addInputRules() { return [textblockTypeInputRule({ find: /^(\p{Lu}[\p{Lu}\p{N} .'’-]{1,30}): $/u, type: this.type, getAttributes: (m) => ({ who: m[1] }) })]; },
+  addInputRules() { return [textblockTypeInputRule({ find: SAYS, type: this.type, getAttributes: (m) => ({ who: m[1].trim().toUpperCase() }) })]; },
   addKeyboardShortcuts() {
     return {
       // An empty line of dialogue turns back into a paragraph.

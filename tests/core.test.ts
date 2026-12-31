@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import * as Y from 'yjs';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { bodyOf, conflictsOf, createStory, insert, newScene, ordAt, patch, readAll, scenesOf, type Scene } from '../src/core/model.ts';
-import { schema } from '../src/core/schema.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, conflictsOf, createStory, insert, isLive, newScene, ordAt, patch, readAll, scenesOf, sectionsOf, type Scene } from '../src/core/model.ts';
+import { mediaIn } from '../src/main/media.ts';
+import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
 import { fold, plainText, screens } from '../src/core/text.ts';
 
@@ -98,6 +99,44 @@ test('a section deleted while somebody writes in it stays', () => {
   const f = forked(), base = copy(f.d), mine = copy(f.d), theirs = copy(f.d);
   patch(theirs, 'sections', f.section, { gone: 1 }); insert(mine, 'scenes', { ...newScene(f.story, f.section, 30, me), title: 'new' });
   assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 1); assert.equal(scenesOf(readAll(mine), f.story).at(-1)!.title, 'new');
+});
+
+/** Chapter 1 (from `forked`), then a second chapter with one section and one scene, and a section from before chapters. */
+function chaptered() {
+  const f = forked(), one = [...readAll(f.d).chapters.keys()][0], page = { story: f.story, hook: '' };
+  const two = insert(f.d, 'chapters', { ...page, title: 'Two', ord: 2 }), late = insert(f.d, 'sections', { ...page, chapter: two, title: 'Late', ord: 0, tint: 0 }), old = insert(f.d, 'sections', { ...page, title: 'Old', ord: 9, tint: 0 });
+  const last = insert(f.d, 'scenes', { ...newScene(f.story, late, 1, me), title: 'last' });
+  return { ...f, one, two, late, old, last };
+}
+
+test('chapters give the order, and sections from before chapters come first', () => {
+  const f = chaptered(); let d = readAll(f.d);
+  assert.deepEqual(sectionsOf(d, f.story).map((s) => s.id), [f.old, f.section, f.late]); assert.equal(scenesOf(d, f.story).at(-1)!.id, f.last);
+  assert.deepEqual([scenesOf(d, f.two), scenesOf(d, f.late)].map((l) => l.map((s) => s.id)), [[f.last], [f.last]]);
+  assert.deepEqual(around(d, f.last).map((p) => p.id), [f.late, f.two, f.story]); assert.deepEqual(around(d, f.old).map((p) => p.id), [f.story]);
+  patch(f.d, 'chapters', f.two, { ord: 0 }); d = readAll(f.d); assert.deepEqual(chaptersOf(d, f.story).map((c) => chapterNumber(d, c)), ['Chapter 1', 'Chapter 2']); assert.equal(scenesOf(d, f.story)[0].id, f.last);
+});
+
+test('a deleted chapter hides what is in it, everywhere', () => {
+  const f = chaptered(); patch(f.d, 'chapters', f.two, { gone: 1 }); const d = readAll(f.d);
+  assert.deepEqual(sectionsOf(d, f.story).map((s) => s.id), [f.old, f.section]); assert.ok(!isLive(d, f.last)); assert.ok(isLive(d, f.a));
+  assert.ok(!scenesOf(d, f.story).some((s) => s.id === f.last)); assert.deepEqual(search(d, 'last', () => '', f.story), []);
+});
+
+test('a chapter deleted while somebody writes in one of its scenes stays', () => {
+  const f = chaptered(), base = copy(f.d), mine = copy(f.d), theirs = copy(f.d);
+  patch(theirs, 'chapters', f.two, { gone: 1 }); patch(theirs, 'chapters', f.one, { gone: 1 }); patch(mine, 'scenes', f.last, { hook: 'still writing' });
+  assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 1); const d = readAll(mine); assert.ok(isLive(d, f.last)); assert.ok(!isLive(d, f.a));
+});
+
+test('pictures in the text of a chapter are shared too', () => {
+  const f = chaptered(), file = `${'a'.repeat(32)}.png`; writeBody(schema, bodyOf(f.d, 'chapters', f.two)!, { type: 'doc', content: [{ type: 'picture', attrs: { file, kind: 'image' } }] });
+  assert.ok(mediaIn(f.d).has(file));
+});
+
+test('only a slash makes a line of dialogue', () => {
+  assert.equal(SAYS.exec('/Mira: ')?.[1], 'Mira'); assert.equal(SAYS.exec('/Élodie (radio) : ')?.[1].trim(), 'Élodie (radio)');
+  for (const t of ['MIRA: ', 'NOTE: ', 'Mira: ', '/: ', 'and/or: ']) assert.equal(SAYS.exec(t), null, t);
 });
 
 test('order numbers leave room, and are dealt again when there is none', () => {

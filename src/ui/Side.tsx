@@ -1,12 +1,12 @@
 // The panel on the right: what a page is, the notes left on it, and what people say about it.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CornerDownRight, ImagePlus, LayoutDashboard, Plus, RotateCcw, Split, StickyNote, Tent, Trash2, X } from 'lucide-react';
-import { JOBS, commentsOn, coverOf, insert, optionsOf, patch, pinsOf, polesOf, scenesOf, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
+import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
 import { Face, Field, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
 import { OptionPicker } from './Editor.tsx';
 import { titleOf } from './Outline.tsx';
 import { whenLabel } from './Prose.tsx';
-import { Cell, act, addFiles, addScene, digest, doc, edit, go, kindOfPage, me, now, pickFiles, remove, rowOf, setOnlyIf, stamp, toast, typing, useCell, useData, useTexts, useUi, type Tab } from './store.ts';
+import { Cell, act, addFiles, addScene, digest, doc, edit, erase, go, kindOfPage, me, now, pickFiles, remove, rowOf, setOnlyIf, stamp, toast, typing, useCell, useData, useTexts, useUi, type Tab } from './store.ts';
 
 /** Words picked in the text, waiting for a comment. */
 export const draft = new Cell<{ on: string; id: string; quote: string; pin?: string } | null>(null);
@@ -63,10 +63,7 @@ function About({ id }: { id: string }) {
     </>}
     {kind === 'section' && <Row name="Paper"><div className="tints" role="radiogroup" aria-label="Color of the section">{['Blue', 'Pink', 'Yellow', 'Green', 'Goldenrod', 'Buff', 'Salmon', 'Cherry'].map((n, i) => <button key={n} type="button" role="radio" data-tint={i} aria-label={n} title={n} aria-checked={(row as Section).tint === i} onClick={() => edit(id, { tint: i })}>{(row as Section).tint === i && <Check size={14} />}</button>)}</div></Row>}
     {kind === 'story' && <Row name="Structure"><button className="pick wide" onClick={() => go({ panel: 'poles' })}><Tent size={15} />{poles.length} tentpoles</button></Row>}
-    <footer>{row.at ? <small>Last change {ago(row.at)}{row.by && ` by ${row.by}`}</small> : null}<IconButton icon={Trash2} size={16} label={kind === 'story' ? 'Delete the story' : kind === 'section' ? 'Delete the section and its scenes' : 'Delete the scene'} onClick={() => {
-      if (kind === 'story') { remove('stories', id); const next = [...now().stories.values()].find((x) => !x.gone); go({ story: next?.id ?? '', page: '' }); } else remove(kind === 'section' ? 'sections' : 'scenes', id);
-      removed(row.title ? `“${row.title}”` : 'Page');
-    }} /></footer>
+    <footer>{row.at ? <small>Last change {ago(row.at)}{row.by && ` by ${row.by}`}</small> : null}<IconButton icon={Trash2} size={16} label={`Delete the ${kind}${kind === 'scene' ? '' : ' and everything in it'}`} onClick={() => erase(id)} /></footer>
   </div>;
 }
 
@@ -105,7 +102,7 @@ export function Composer({ on, quote, pin, id, onDone, autoFocus }: { on: string
 }
 function Comments({ id }: { id: string }) {
   const d = useData(), u = useUi(), w = useCell(draft), [whole, setWhole] = useState<'page' | 'all'>(id ? 'page' : 'all'), [done, setDone] = useState(false), all = whole === 'all' || !id;
-  const list = (all ? [...d.comments.values()].filter((c) => c.story === u.story && !c.gone && rowOf(d, c.on) && !rowOf(d, c.on)!.gone).sort((a, b) => b.at - a.at) : commentsOn(d, id)).filter((c) => !c.re), open = list.filter((c) => !c.done), old = list.filter((c) => c.done);
+  const list = (all ? [...d.comments.values()].filter((c) => c.story === u.story && !c.gone && isLive(d, c.on)).sort((a, b) => b.at - a.at) : commentsOn(d, id)).filter((c) => !c.re), open = list.filter((c) => !c.done), old = list.filter((c) => c.done);
   return <div className="comments">
     <Segments<'page' | 'all'> label="Which comments" value={all ? 'all' : 'page'} options={[{ id: 'page', name: 'This page' }, { id: 'all', name: 'Whole story' }]} onChange={setWhole} />
     {!all && (w?.on === id ? <Composer key={w.id} autoFocus on={id} id={w.id} quote={w.quote} pin={w.pin} onDone={() => draft.set(null)} /> : <Composer on={id} />)}
@@ -116,7 +113,7 @@ function Comments({ id }: { id: string }) {
 }
 
 export function Side() {
-  const d = useData(), u = useUi(), row = u.page ? rowOf(d, u.page) : undefined, id = row && !row.gone ? row.id : '';
+  const d = useData(), u = useUi(), id = isLive(d, u.page) ? u.page : '';
   const notes = pinsOf(d, id).filter((p) => p.kind === 'note').length, talk = commentsOn(d, id).filter((c) => !c.done && !c.re).length, tab: Tab = id ? u.tab : 'comments';
   return <aside className="side" aria-label="Details">
     <Segments className="tabs" label="Details" value={tab} options={[...(id ? [{ id: 'about' as const, name: 'About' }, { id: 'notes' as const, name: notes ? `Notes ${notes}` : 'Notes' }] : []), { id: 'comments' as const, name: talk ? `Comments ${talk}` : 'Comments' }]} onChange={(t) => go({ tab: t })} />

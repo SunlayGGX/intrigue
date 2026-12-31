@@ -6,21 +6,22 @@ import { Board } from './Board.tsx';
 import { MapView } from './MapView.tsx';
 import { Outline, titleOf } from './Outline.tsx';
 import { Page } from './Page.tsx';
+import { PageMenu } from './PageMenu.tsx';
 import { Conflicts, Poles, SearchPanel, Settings, Trash, Welcome, example, newStory, stateText } from './Panels.tsx';
 import { Read } from './Read.tsx';
 import { Rhythm } from './Rhythm.tsx';
 import { Side } from './Side.tsx';
-import { about, bridge, go, history, net, people, prefs, rowOf, toast, toasts, undo, useCell, useData, useUi, type View } from './store.ts';
+import { about, bridge, go, history, net, night, people, prefs, rowOf, toast, toasts, undo, useCell, useData, useUi, type View } from './store.ts';
 
 /** Fields of the shared document use the history of the app; the other ones keep their own. */
 const own = (t: EventTarget | null) => { const e = (t as HTMLElement).closest?.('input, textarea'); return !!e && !(e.classList.contains('field') && !e.classList.contains('draft')); };
 
 export function App() {
-  const d = useData(), u = useUi(), n = useCell(net), here = useCell(people), h = useCell(history), notes = useCell(toasts), p = useCell(prefs), stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
+  const d = useData(), u = useUi(), n = useCell(net), here = useCell(people), h = useCell(history), notes = useCell(toasts), p = useCell(prefs), dim = useCell(night) > 0, stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
   useEffect(() => { if (!story && stories.length) go({ story: stories[0].id, page: '' }); }, [story, stories.length]);
   useEffect(() => { if (about.updated) toast(`Updated to Intrigue ${about.updated}.`); }, []);
   // The window buttons take the colors of the bar under them.
-  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = m.matches; bridge.frame(u.panel === 'read' ? '#00000000' : dark ? '#17161b' : '#f3f3f5', dark ? '#eceaf1' : '#1d1b22'); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [u.panel, p.theme]);
+  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = m.matches; bridge.frame(dim || u.panel === 'read' ? '#00000000' : dark ? '#17161b' : '#f3f3f5', dim || dark ? '#eceaf1' : '#1d1b22'); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [u.panel, p.theme, dim]);
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; if (!c || e.defaultPrevented) return;
@@ -48,6 +49,6 @@ export function App() {
       <IconButton icon={PanelRight} on={u.side} label="Details" onClick={() => go({ side: !u.side })} /><IconButton icon={Gear} label="Settings" onClick={() => go({ panel: 'settings' })} /></header>
     <div className="body">{u.outline && <Outline />}<main className="view" key={u.view}>{u.view === 'map' ? <MapView key={u.story} /> : u.view === 'rhythm' ? <Rhythm /> : <Page />}</main>{u.side && <Side />}</div>
     {u.panel === 'search' && <SearchPanel />}{u.panel === 'settings' && <Settings />}{u.panel === 'conflicts' && <Conflicts />}{u.panel === 'trash' && <Trash />}{u.panel === 'poles' && <Poles />}{u.panel === 'board' && <Board />}{u.panel === 'read' && <Read />}
-    {messages}
+    <PageMenu />{messages}
   </div>;
 }

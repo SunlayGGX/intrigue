@@ -1,22 +1,24 @@
-// The story as a map. Sections are rows of paper, scenes are cards, and the red thread is the way of the player.
+// The story as a map. Chapters are headings, sections are rows of paper, scenes are cards, and the red thread is the way of the player.
 // Places are worked out from the order of the scenes: dragging a card changes the story, never only the drawing.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { BaseEdge, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, type Connection, type Edge as FlowEdge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { CircleDashed, Flag, MessageSquare, Maximize, Plus, Scissors, Split, Tent, ZoomIn, ZoomOut } from 'lucide-react';
 import { layout, type Edge as Way } from '../core/flow.ts';
-import { commentsOn, coverOf, optionsOf, scenesIn, type Data, type Scene, type Section } from '../core/model.ts';
-import { minutesLabel } from '../core/text.ts';
+import { chapterNumber, chaptersOf, commentsOn, coverOf, optionsOf, scenesIn, sectionsIn, type Chapter, type Data, type Scene, type Section } from '../core/model.ts';
+import { many, minutesLabel } from '../core/text.ts';
 import { IconButton, Pic, cx } from './bits.tsx';
 import { titleOf } from './Outline.tsx';
+import { holds, menuFor } from './PageMenu.tsx';
 import { whenLabel } from './Prose.tsx';
-import { addScene, addSection, digest, go, minutesFor, moveScene, newsOf, people, prefs, setOnlyIf, useCell, useData, useTexts, useUi } from './store.ts';
+import { addChapter, addScene, addSection, digest, go, minutesFor, moveScene, newsOf, people, prefs, setOnlyIf, useCell, useData, useTexts, useUi } from './store.ts';
 
-const W = 236, GAP = 64, LANE = 26, HEAD = 92, PAD = 28, ROWS = 64, COVER = 112, TEXT = 90, ADD = 44, OPTION = 30, THREAD = 52;
+const W = 236, GAP = 64, LANE = 26, HEAD = 92, PAD = 28, ROWS = 64, CHAPTER = 78, COVER = 112, TEXT = 90, ADD = 44, OPTION = 30, THREAD = 52;
 const tall = (d: Data, s: Scene) => { const n = optionsOf(d, s.id).length; return (s.kind === 'gap' ? 122 : COVER + TEXT) + (n ? n * OPTION + 10 : 0); };
 
 type SceneNode = Node<{ scene: Scene; tint: number; h: number }, 'scene'>;
 type BandNode = Node<{ section: Section; w: number; h: number; minutes: number; count: number }, 'band'>;
+type ChapterNode = Node<{ chapter: Chapter; name: string; w: number; minutes: number; holds: string; empty: boolean }, 'chapter'>;
 type AddNode = Node<{ section: string; n: number }, 'add'>;
 type MarkNode = Node<Record<string, never>, 'mark'>;
 
@@ -36,7 +38,11 @@ const Card = memo(function Card({ data: { scene: s, tint, h }, selected }: NodeP
   </div>;
 });
 const Band = memo(function Band({ data: { section: s, w, h, minutes, count }, selected }: NodeProps<BandNode>) {
-  return <div className={cx('band', selected && 'selected')} data-tint={s.tint} style={{ width: w, height: h }}><header><h2>{s.title || 'Untitled section'}</h2><p>{s.hook}</p><small>{count} {count === 1 ? 'scene' : 'scenes'}, {minutesLabel(minutes)}</small></header></div>;
+  return <div className={cx('band', selected && 'selected')} data-tint={s.tint} style={{ width: w, height: h }}><header><h2>{s.title || 'Untitled section'}</h2><p>{s.hook}</p><small>{many(count, 'scene')}, {minutesLabel(minutes)}</small></header></div>;
+});
+const Heading = memo(function Heading({ data: { chapter: c, name, w, minutes, holds: what, empty }, selected }: NodeProps<ChapterNode>) {
+  return <header className={cx('chapter-head', selected && 'selected')} style={{ width: w, height: CHAPTER }}>{c.title && <small>{name}</small>}<h2>{c.title || name}</h2><p>{c.hook}</p>
+    {empty ? <button className="btn nodrag" onClick={(e) => { e.stopPropagation(); go({ page: addSection(c.story, c.id), side: true, tab: 'about' }); }}><Plus size={16} />Section</button> : <small className="sum">{what}, {minutesLabel(minutes)}</small>}</header>;
 });
 const Add = ({ data: { section, n } }: NodeProps<AddNode>) => <button className="add-card nodrag" aria-label="Add a scene here" title="Add a scene" onClick={() => go({ page: addScene(section, n), side: true, tab: 'about' })}><Plus size={20} /></button>;
 const Mark = () => <div className="drop-mark" />;
@@ -56,15 +62,23 @@ const Thread = ({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<FlowEdge
   const k = data!.way.kind, d = k === 'echo' ? `M${sourceX} ${sourceY}C${sourceX + 90} ${sourceY} ${targetX - 90} ${targetY} ${targetX} ${targetY}` : k === 'side' ? `M${sourceX - W / 2} ${sourceY + THREAD}V${targetY - THREAD}` : route(sourceX, sourceY, targetX, targetY, data!.gutter);
   return <BaseEdge path={d} className={`way ${k}`} interactionWidth={0} />;
 };
-const nodeTypes = { scene: Card, band: Band, add: Add, mark: Mark }, edgeTypes = { way: Thread };
+const nodeTypes = { scene: Card, band: Band, chapter: Heading, add: Add, mark: Mark }, edgeTypes = { way: Thread };
 
-interface Built { nodes: (SceneNode | BandNode | AddNode)[]; edges: FlowEdge<{ way: Way; gutter?: number }>[]; slots: { section: string; top: number; bottom: number; cards: { id: string; x: number }[] }[]; width: number; height: number }
+const isPage = (n: { type?: string }) => n.type === 'scene' || n.type === 'band' || n.type === 'chapter';
+interface Built { nodes: (SceneNode | BandNode | ChapterNode | AddNode)[]; edges: FlowEdge<{ way: Way; gutter?: number }>[]; slots: { section: string; top: number; bottom: number; cards: { id: string; x: number }[] }[]; width: number; height: number }
 function build(d: Data, story: string): Built {
   const scenes = [...d.scenes.values()].filter((s) => s.story === story && !s.gone), felt = scenes.flatMap((s) => digest(s.id).options.map((o): [string, string] => [o, s.id]));
   const { rows, edges } = layout(d, story, felt), nodes: Built['nodes'] = [], slots: Built['slots'] = [], place = new Map<string, { row: number; col: number }>(), bottoms: number[] = [];
   const width = Math.max(3, ...rows.map((r) => r.cols)) * (W + GAP) + ADD + PAD * 2;
   let y = 0;
+  const heading = (c: Chapter) => {
+    const own = sectionsIn(d, story, c.id), spots = rows.filter((r) => own.includes(r.section)).flatMap((r) => r.spots);
+    nodes.push({ id: c.id, type: 'chapter', position: { x: 0, y }, data: { chapter: c, name: chapterNumber(d, c), w: width, holds: holds(d, c.id), minutes: spots.reduce((n, p) => n + minutesFor(d, p.scene), 0), empty: !own.length }, width, height: CHAPTER, draggable: false, zIndex: 0 }); y += CHAPTER + (own.length ? 0 : ROWS);
+  };
+  const waiting = chaptersOf(d, story);
   rows.forEach((r, row) => {
+    // The heading of its chapter, and of the empty ones before it.
+    if (r.section.chapter && waiting.some((c) => c.id === r.section.chapter)) for (let c = waiting.shift(); c; c = waiting.shift()) { heading(c); if (c.id === r.section.chapter) break; }
     const lanes: number[] = []; // tallest card of each lane
     for (const p of r.spots) lanes[p.lane] = Math.max(lanes[p.lane] ?? 0, tall(d, p.scene));
     const tops = lanes.map((_, i) => lanes.slice(0, i).reduce((a, h) => a + (h ?? 0) + LANE, 0)), h = HEAD + (lanes.length ? tops.at(-1)! + lanes.at(-1)! : COVER + TEXT) + PAD;
@@ -73,6 +87,7 @@ function build(d: Data, story: string): Built {
     nodes.push({ id: `add ${r.section.id}`, type: 'add', position: { x: PAD + (r.spots.length ? r.cols : 0) * (W + GAP), y: y + HEAD }, data: { section: r.section.id, n: r.spots.length }, draggable: false, selectable: false, zIndex: 1 });
     slots.push({ section: r.section.id, top: y, bottom: y + h, cards }); bottoms.push(y + h); y += h + ROWS;
   });
+  waiting.forEach(heading);
   return {
     nodes, slots, width, height: y - ROWS, edges: edges.map((e, i) => {
       const a = place.get(e.from)!, b = place.get(e.to)!;
@@ -107,7 +122,7 @@ function Flow() {
   const connect = (c: Connection) => { if (c.sourceHandle && c.source !== c.target) setOnlyIf(c.target, c.sourceHandle, true); };
   return <div ref={wrap} className={cx('map', far && 'far')}>
     <ReactFlow nodes={nodes as Node[]} edges={edges} nodeTypes={nodeTypes as never} edgeTypes={edgeTypes as never} minZoom={0.08} maxZoom={1.6} onInit={begin} panOnScroll={false} zoomOnDoubleClick={false} nodeDragThreshold={5} selectNodesOnDrag={false} deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null} proOptions={{ hideAttribution: true }} onlyRenderVisibleElements
-      onNodeClick={(_e, n) => { if (n.type === 'scene' || n.type === 'band') go({ page: n.id, side: true }); }} onNodeDoubleClick={(_e, n) => { if (n.type === 'scene' || n.type === 'band') go({ page: n.id, view: 'page' }); }} onPaneClick={() => go({ page: '' })}
+      onNodeContextMenu={(e, n) => { if (isPage(n)) menuFor(n.id)(e); }} onNodeClick={(_e, n) => { if (isPage(n)) go({ page: n.id, side: true }); }} onNodeDoubleClick={(_e, n) => { if (isPage(n)) go({ page: n.id, view: 'page' }); }} onPaneClick={() => go({ page: '' })}
       onNodeMouseEnter={(_e, n) => setHover(n.id)} onNodeMouseLeave={() => setHover('')}
       onNodeDrag={(_e, n) => { if (n.type !== 'scene') return; setDrag({ id: n.id, ...n.position }); setMark(slotAt(n.id, n.position.x + W / 2, n.position.y + 60)); }}
       onNodeDragStop={(_e, n) => { if (mark && n.type === 'scene') moveScene(n.id, mark.section, mark.index); setDrag(null); setMark(null); }}
@@ -117,7 +132,7 @@ function Flow() {
       }}>
       <MiniMap style={{ width: 160, height: 112 }} pannable zoomable position="bottom-right" ariaLabel="Overview" nodeClassName={(n) => (n.type === 'scene' ? 'mini-scene' : n.type === 'band' ? 'mini-band' : 'mini-none')} />
     </ReactFlow>
-    <div className="map-tools"><IconButton icon={ZoomIn} label="Zoom in" onClick={() => void flow.zoomIn({ duration: 150 })} /><IconButton icon={ZoomOut} label="Zoom out" onClick={() => void flow.zoomOut({ duration: 150 })} /><IconButton icon={Maximize} label="See everything" onClick={() => { const { w, h } = box(), zoom = Math.max(0.08, Math.min(1, (w - 40) / built.width, (h - 92) / built.height)); void flow.setViewport({ zoom, x: (w - built.width * zoom) / 2, y: 18 }, { duration: 250 }); }} /><i /><button className="btn quiet" onClick={() => go({ page: addSection(u.story), side: true, tab: 'about' })}><Plus size={16} />Section</button></div>
+    <div className="map-tools"><IconButton icon={ZoomIn} label="Zoom in" onClick={() => void flow.zoomIn({ duration: 150 })} /><IconButton icon={ZoomOut} label="Zoom out" onClick={() => void flow.zoomOut({ duration: 150 })} /><IconButton icon={Maximize} label="See everything" onClick={() => { const { w, h } = box(), zoom = Math.max(0.08, Math.min(1, (w - 40) / built.width, (h - 92) / built.height)); void flow.setViewport({ zoom, x: (w - built.width * zoom) / 2, y: 18 }, { duration: 250 }); }} /><i /><button className="btn quiet" onClick={() => go({ page: addSection(u.story), side: true, tab: 'about' })}><Plus size={16} />Section</button><button className="btn quiet" onClick={() => go({ page: addChapter(u.story), side: true, tab: 'about' })}><Plus size={16} />Chapter</button></div>
     <div className="legend" aria-hidden><span><i className="l-thread" />The player’s way</span><span><i className="l-side" />Optional</span><span><i className="l-echo" />Felt later</span></div>
   </div>;
 }

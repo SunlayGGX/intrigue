@@ -5,7 +5,7 @@
 import * as Y from 'yjs';
 import type { Schema } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProsemirrorJSON, initProseMirrorDoc } from '@tiptap/y-tiptap';
-import { TABLES, hasBody, insert, patch, readAll, same, bodyOf, type Conflict, type Data, type Table } from './model.ts';
+import { TABLES, around, hasBody, insert, patch, readAll, same, bodyOf, type Conflict, type Data, type Table } from './model.ts';
 import { plainText } from './text.ts';
 
 export interface Json { type?: string; attrs?: Record<string, unknown>; content?: Json[]; marks?: unknown[]; text?: string }
@@ -96,7 +96,7 @@ export function writeBody(schema: Schema, f: Y.XmlFragment, json: Json) {
 }
 
 /** Fields that two people may change without anybody caring who was last. */
-const QUIET = new Set(['ord', 'section', 'at', 'by', 'x', 'y', 'size', 'done']);
+const QUIET = new Set(['ord', 'chapter', 'section', 'at', 'by', 'x', 'y', 'size', 'done']);
 
 /** Merges the server's state into `mine`, and returns how many conflicts wait for a decision. */
 export function mergeApart(schema: Schema, base: Y.Doc, mine: Y.Doc, theirs: Y.Doc, by: string): number {
@@ -126,8 +126,8 @@ export function mergeApart(schema: Schema, base: Y.Doc, mine: Y.Doc, theirs: Y.D
           if (r.clashes) note(t, who, 'body', mergeText(bb, bm, bt, 'mine').doc, r.doc);
         }
       }
-      // One side deleted what the other was working on: keep it, and ask. For a section, work on its scenes counts too.
-      const inside = (d: Data) => t === 'sections' && [...d.scenes.values()].some((s) => s.section === id && !s.gone && !same({ ...s, ord: 0 }, { ...B.scenes.get(s.id), ord: 0 }));
+      // One side deleted what the other was working on: keep it, and ask. For a chapter or a section, work on what is in it counts too.
+      const inside = (d: Data) => (t === 'chapters' || t === 'sections') && (['sections', 'scenes'] as const).some((k) => [...d[k].values()].some((s) => !s.gone && !same({ ...s, ord: 0 }, { ...B[k].get(s.id), ord: 0 }) && around(d, s.id).some((p) => p.id === id)));
       if (m.gone && !b.gone && !th.gone && (theirsChanged || inside(T))) note(t, who, 'gone', m.gone, null);
       else if (th.gone && !b.gone && !m.gone && (mineChanged || inside(M))) note(t, who, 'gone', null, th.gone);
     }

@@ -5,6 +5,8 @@ export interface Prefs {
   seen: Record<string, number>;
   /** Where to come back to. */
   story?: string; view?: 'map' | 'rhythm' | 'page'; page?: string; side?: boolean; outline?: boolean;
+  /** Chapters and sections closed in the outline. */
+  folded?: string[];
   /** Notes to show while reading. */
   job?: 'all' | 'art' | 'level' | 'sound'; short?: boolean;
 }

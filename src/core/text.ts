@@ -9,6 +9,8 @@ export function plainText(n: Json): string {
   const inner = (n.content ?? []).map(plainText).join('');
   return LEAF.has(n.type ?? '') ? `${n.attrs?.who ? `${n.attrs.who}: ` : ''}${inner}\n` : inner;
 }
+/** 1 scene, 2 scenes. */
+export const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 export const countWords = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
 /** Options that a passage of this text depends on. */
 export const optionsIn = (n: Json): string[] => [...(n.type === 'variant' ? (n.attrs?.when as string[]) ?? [] : []), ...(n.content ?? []).flatMap(optionsIn)];

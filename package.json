@@ -1,7 +1,7 @@
 {
   "name": "intrigue",
   "productName": "Intrigue",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Plan a game's story as a map your team wants to read: scenes, tentpoles, gaps, player choices, moodboards and comments. Works offline, syncs with your own server.",
   "private": true,
   "type": "module",

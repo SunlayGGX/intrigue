@@ -55,7 +55,7 @@ function Tools({ editor, onRemark }: { editor: Core; onRemark(): void }) {
     <Menu className="pick" button={<>{kind}<ChevronDown size={14} /></>} label="Paragraph style">
       <Item on={kind === 'Text'} onClick={() => c().clearNodes().setParagraph().run()}>Text</Item>
       {([1, 2, 3] as const).map((level) => <Item key={level} on={is('heading', { level })} onClick={() => c().setHeading({ level }).run()}><b style={{ fontSize: 22 - level * 3 }}>{['Title', 'Heading', 'Small heading'][level - 1]}</b></Item>)}
-      <Item on={is('speech')} hint="MIRA: …" onClick={() => c().setNode('speech').run()}>Dialogue</Item>
+      <Item on={is('speech')} hint="/Mira: …" onClick={() => c().setNode('speech').run()}>Dialogue</Item>
       <Item on={is('blockquote')} onClick={() => c().toggleBlockquote().run()}>Quote</Item>
     </Menu>
     <Menu className="pick" button={<>{font}<ChevronDown size={14} /></>} label="Font">{FONTS.map(([name, f]) => <Item key={f} on={look.fontFamily?.includes(f)} onClick={() => c().setFontFamily(`'${f}'`).run()}><span style={{ fontFamily: `'${f}'` }}>{name}</span></Item>)}<hr /><Item onClick={() => c().unsetFontFamily().run()}>Default font</Item></Menu>
@@ -89,7 +89,7 @@ export function Editor({ id, body, onRemark, onPick, focus, after }: { id: strin
       ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
       Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
       CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
-      Placeholder.configure({ placeholder: 'Write what happens. Drop pictures here. Type “MIRA: ” for a line of dialogue.' }),
+      Placeholder.configure({ placeholder: 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
       Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
     ],
     editorProps: {

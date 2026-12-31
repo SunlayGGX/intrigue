@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
+import type { Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -22,9 +24,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'intrigue-')), me = { name: 'A
 after(async () => { open.forEach((l) => l.close()); await Promise.all(hosts.map((h) => { h.aware.destroy(); return h.stop(); })); fs.rmSync(tmp, { recursive: true, force: true }); });
 const until = async (f: () => unknown, what = String(f)) => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 25)); } throw new Error(`Never happened: ${what}`); };
 const pem = makeCertificate(), pin = certFingerprint(pem.cert);
-let port = 41000 + Math.floor(Math.random() * 9000), n = 0;
+let n = 0;
 
-async function host(doc = new Y.Doc()) { const h = new Host(doc, new Media(path.join(tmp, `server${n++}`)), { ...pem, team: 'k'.repeat(32) }); await h.start(++port, '127.0.0.1'); hosts.push(h); return { h, to: { host: '127.0.0.1', port, key: h.key, pin } }; }
+async function host(doc = new Y.Doc()) { const h = new Host(doc, new Media(path.join(tmp, `server${n++}`)), { ...pem, team: 'k'.repeat(32) }); hosts.push(h); await h.start(0, '127.0.0.1'); // 0: Windows picks a free port
+  return { h, to: { host: '127.0.0.1', port: ((h as unknown as { http: Server }).http.address() as AddressInfo).port, key: h.key, pin } }; }
 function client(name = 'Ana') {
   const seen = { conflicts: 0, files: [] as string[], aware: 0 }, l = new Link(new Y.Doc(), new Y.Doc(), new Media(path.join(tmp, `client${n++}`)), schema, () => name, { state() {}, aware() { seen.aware++; }, file: (f) => seen.files.push(f), conflicts: (c) => { seen.conflicts += c; } });
   open.push(l); return { l, seen, media: (l as unknown as { media: Media }).media };

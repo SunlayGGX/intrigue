@@ -53,7 +53,9 @@ export async function makeExample(): Promise<string> {
     insert(doc, 'stories', { id: story, story, title: 'Above the Cloud Sea', hook: 'A mechanic takes an abandoned cable car up through the clouds to answer a voice that should not be there.', ord: (storiesOf(now()).at(-1)?.ord ?? 0) + 1, ...stamp });
     const poles = Object.fromEntries(STRUCTURES[0].poles.map(([name, at, help]) => [name, insert(doc, 'poles', { story, name, at, help })]));
     let ord = 0;
-    const section = (title: string, hook: string, tint: number) => insert(doc, 'sections', { story, title, hook, tint, ord: ++ord, ...stamp });
+    let part = '';
+    const chapter = (title: string, hook: string, picture: string) => { part = insert(doc, 'chapters', { story, title, hook, ord: ++ord, ...stamp }); pin(part, picture); };
+    const section = (title: string, hook: string, tint: number) => insert(doc, 'sections', { story, chapter: part, title, hook, tint, ord: ++ord, ...stamp });
     const scene = (sec: string, title: string, hook: string, picture: string, heat: number, more: Partial<Scene> & { pole?: string }, ...body: Json[]) => {
       const id = insert(doc, 'scenes', { ...newScene(story, sec, ++ord, who), title, hook, heat, ...more, ...(more.pole ? { pole: poles[more.pole] } : {}) });
       if (picture) pin(id, picture); if (body.length) writeBody(schema, bodyFor(id)!, { type: 'doc', content: body });
@@ -63,6 +65,7 @@ export async function makeExample(): Promise<string> {
     const note = (on: string, job: Job, text: string) => insert(doc, 'pins', { story, on, kind: 'note', text, job, ord: ++ord, ...stamp });
     pin(story, 'valley');
 
+    chapter('The way up', 'Nobody has gone up for ten years', 'leave');
     const a = section('Under the clouds', 'The valley has not seen the sun for ten years', 0);
     const morning = scene(a, 'Morning shift', 'Noor oils a cable car that nobody has taken in ten years.', 'valley', 1, { pole: 'Hook', tags: ['Noor', 'Lower station'] },
       p('Six in the morning, by the station clock. Outside, the same grey ceiling as yesterday. Noor greases the wheel, tests the brake, and writes “ready” in the logbook, under three thousand other lines that say “ready”.'), say('NOOR', 'Good morning, number four. Nobody today either.'), p('The player learns the cabin here, slowly: door, lever, brake. Nothing is at stake, and that is the point.'));
@@ -82,6 +85,7 @@ export async function makeExample(): Promise<string> {
     scene(b, 'Only the wind', 'She does not look back. The cabin feels bigger than before.', 'wind', 3, { onlyIf: [go], tags: ['Noor', 'Cabin four'] }, p('Above the cloud, the light comes in all at once. There is nobody to tell.'));
     scene(b, 'A nest on the roof', 'Something is living up there, and it is not happy.', 'nest', 1, { need: 'optional', tags: ['Noor'] }, p('Climb on the roof and move the nest to a safer place, or leave it. It comes back in the ending either way.'));
 
+    chapter('The way down', 'What she found, and what she brings back', 'descent');
     const c = section('The summit', 'Everything is in order, and nobody is there', 6);
     const empty = scene(c, 'The empty station', 'The voice on the radio is a recording, ten years old.', 'summit', 5, { pole: 'Midpoint', tags: ['Noor', 'The voice', 'Summit station'] }, p('The lamp is on. The bed is made. On the desk, a tape turns, reaches its end, clicks, and starts again.'), say('THE VOICE', 'Lower station, this is the summit. We need a cabin. Please hurry.'), p('It is the voice of her mother.'), when(stop, p('Ilan takes off his hat. He knew before the door was open.')), when(go, p('She listens to it four times. Then she turns off the lamp, because somebody should.')));
     note(empty, 'art', 'The warmest room of the game. Make people want to stay.'); pin(empty, 'brake', 'Night light, for the window');

@@ -1,9 +1,9 @@
 // Search, settings, conflicts, deleted pages, tentpoles, and the first minutes with the app.
 import { COLORS } from '../core/bridge.ts';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, CornerDownRight, FileText, FolderOpen, Image, Layers, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, type LucideIcon } from 'lucide-react';
+import { BookMarked, Check, Copy, CornerDownRight, FileText, FolderOpen, Image, Layers, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, type LucideIcon } from 'lucide-react';
 import type { Json } from '../core/merge.ts';
-import { STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data, type Table } from '../core/model.ts';
+import { PAGES, STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data } from '../core/model.ts';
 import { search, type Hit, type HitKind } from '../core/search.ts';
 import { Dialog, Field, IconButton, Item, Menu, Segments, ago, cx } from './bits.tsx';
 import { titleOf } from './Outline.tsx';
@@ -11,7 +11,7 @@ import { Prose, whenLabel } from './Prose.tsx';
 import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi } from './store.ts';
 
 const close = () => go({ panel: '' });
-const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], section: ['Section', Layers], scene: ['Scene', FileText], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare] };
+const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare] };
 const Marked = ({ text, marks }: { text: string; marks: [number, number][] }) => { const out: ReactNode[] = []; let at = 0; for (const [a, b] of marks) { if (a < at) continue; out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>); at = b; } return <>{out}{text.slice(at)}</>; };
 
 export function SearchPanel() {
@@ -88,8 +88,8 @@ export function Conflicts() {
 }
 
 export function Trash() {
-  const d = useData(), u = useUi(), gone = (['stories', 'sections', 'scenes'] as const).flatMap((t) => [...d[t].values()].filter((x) => x.gone && (t === 'stories' || x.story === u.story)).map((x) => ({ t: t as Table, x }))).sort((a, b) => b.x.gone! - a.x.gone!);
-  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{t === 'stories' ? 'Story' : t === 'sections' ? 'Section with its scenes' : 'Scene'}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { const section = t === 'scenes' ? d.sections.get((x as { section?: string }).section ?? '') : undefined; if (section?.gone) restore('sections', section.id); restore(t, x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
+  const d = useData(), u = useUi(), gone = PAGES.flatMap((t) => [...d[t].values()].filter((x) => x.gone && (t === 'stories' || x.story === u.story)).map((x) => ({ t, x }))).sort((a, b) => b.x.gone! - a.x.gone!);
+  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{{ stories: 'Story', chapters: 'Chapter with everything in it', sections: 'Section with its scenes', scenes: 'Scene' }[t]}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { restore(x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
 }
 
 export function Poles() {

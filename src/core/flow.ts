@@ -1,5 +1,5 @@
 // What the player goes through: which scenes play for a set of choices, and how the story lays out as a map.
-import { optionsOf, polesOf, scenesIn, scenesOf, sectionsOf, type Data, type Option, type Pole, type Scene, type Section } from './model.ts';
+import { chapterNumber, chaptersOf, optionsOf, polesOf, scenesIn, scenesOf, sectionsIn, sectionsOf, type Data, type Option, type Pole, type Scene, type Section } from './model.ts';
 
 /** Does this scene, or passage, play for these picks? Any option of the same choice will do; every choice involved must agree. */
 export function plays(d: Data, onlyIf: string[], picks: ReadonlySet<string>): boolean {
@@ -111,6 +111,7 @@ export function structure(d: Data, story: string): Structure {
     // A long flat stretch: at least five scenes in a row that never change tension.
     if (between.length >= 5 && new Set(between.map((s) => s.heat)).size === 1) gaps.push({ text: `${between.length} scenes at the same tension between “${up[k - 1].pole.name}” and “${up[k].pole.name}”`, scene: between[0].id });
   }
+  for (const c of chaptersOf(d, story)) if (!sectionsIn(d, story, c.id).length) gaps.push({ text: `“${c.title || chapterNumber(d, c)}” has no section` });
   for (const s of sectionsOf(d, story)) if (!scenesIn(d, s.id).some((x) => x.cut !== 'cut')) gaps.push({ text: `“${s.title || 'Untitled section'}” has no scene` });
   return { scenes, held, gaps };
 }

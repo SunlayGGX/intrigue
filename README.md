@@ -1,6 +1,6 @@
 # Intrigue
 
-Plan the story of a game as a map of scenes, choices and pictures, together with your team, also without a network. Free, for Windows.
+Plan the story of a game as a map of chapters, scenes, choices and pictures, together with your team, also without a network. Free, for Windows.
 
 **[Download for Windows](https://github.com/SunlayGGX/intrigue/releases/latest/download/Intrigue-setup.exe)** · [Web site](https://sunlayggx.github.io/intrigue/)
 
@@ -10,13 +10,14 @@ Plan the story of a game as a map of scenes, choices and pictures, together with
 
 | | |
 |---|---|
-| **Map** | Sections are sheets, scenes are cards, the red line is the way of the player. Drag a card to move the scene. Pull a line out of an answer to say where it leads. |
+| **Map** | A story has chapters, a chapter has sections, a section has scenes. Sections are sheets, scenes are cards, the red line is the way of the player. Drag a card to move the scene. Pull a line out of an answer to say where it leads. |
 | **Scenes** | Mandatory or optional, can be cut or not, gaps to fill later, endings, tentpoles, tension, tags for people and places. |
 | **Choices** | An answer can open scenes, or only change a passage inside a later scene. |
+| **Outline** | The whole tree on the left. Close the chapters and sections you do not need now, drag to reorder, right-click to open, add, split or delete. |
 | **Rhythm** | The tension of the story over its tentpoles (three acts, hero's journey, four parts, or your own), and a list of the places where it sags. |
 | **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene. A version with only what is new to you. Notes filtered for art, level design or sound. |
-| **Pages** | Bold, italic, fonts, sizes, colors, links, lists, dialogue, pictures and videos in the text. Undo and redo everywhere. |
-| **Moodboards, notes, comments** | On every story, section and scene. Comments also on selected words. |
+| **Pages** | Bold, italic, fonts, sizes, colors, links, lists, pictures and videos in the text. Type `/Mira: ` at the start of a line for dialogue. Undo and redo everywhere. |
+| **Moodboards, notes, comments** | On every story, chapter, section and scene. Comments also on selected words. |
 | **Search** | Scenes, text, notes, comments and tags, with <kbd>Ctrl</kbd> <kbd>K</kbd>. |
 | **Team** | Live work with names and cursors. Offline work is merged later. Light, dark and system appearance. |
 
@@ -45,6 +46,7 @@ Uninstall from Windows Settings, Apps. The database of a server is never deleted
 - The server writes its database every 5 minutes (Settings) and when it closes, not at every change. If it is switched off abruptly, connected clients still have those minutes and give them back.
 - After work apart, every field is merged on its own, and texts are merged paragraph by paragraph, then word by word. If two people changed the same thing, the version of the team stays visible, and **to settle** at the top shows both.
 - The connection is encrypted. The invitation holds the address, the fingerprint of the server and the key of the team: whoever has it can read and change everything. *Replace the invitation* locks out everybody who has the old one.
+- Update every computer of the team to the same version: an old one does not show what a new one can do, such as chapters.
 - Clients must be able to reach the server: same network, VPN, or an open port (4790 unless you change it).
 
 The database is a folder:

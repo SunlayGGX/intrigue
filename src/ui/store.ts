@@ -1,5 +1,5 @@
 // The window's side of the shared document: reading it from React, changing it with undo, and who else is here.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -21,10 +21,14 @@ export class Cell<T> {
 }
 export const useCell = <T,>(c: Cell<T>): T => useSyncExternalStore(c.watch, () => c.value);
 
+/** How many dark screens are open. On them, the buttons of the window are light in both themes. */
+export const night = new Cell(0);
+export const useNight = (on: boolean) => useEffect(() => { if (!on) return; night.set(night.value + 1); return () => night.set(night.value - 1); }, [on]);
+
 export type View = 'map' | 'rhythm' | 'page';
 export type Tab = 'about' | 'notes' | 'comments';
 export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles' | 'read' | 'board';
-export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** A comment or pin to bring into view. */ focus: string }
+export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** A comment or pin to bring into view. */ focus: string }
 export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', focus: '' });
 export const useUi = () => useCell(ui);
 export const go = (p: Partial<Ui>) => { const v = { ...ui.value, ...p }; if (p.page && p.page !== ui.value.page && !('focus' in p)) v.focus = ''; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
@@ -42,7 +46,7 @@ export const useData = () => useCell(data);
 export interface Digest { json: Json; text: string; words: number; options: string[]; pictures: { file: string; kind: string; text: string }[] }
 const digests = new Map<string, Digest>(), texts = new Cell(0);
 const NONE: Digest = { json: { type: 'doc' }, text: '', words: 0, options: [], pictures: [] };
-const tableOf = (id: string): M.Table | null => (['scenes', 'sections', 'stories'] as const).find((t) => M.table(doc, t).has(id)) ?? null;
+export const tableOf = (id: string): M.Table | null => M.PAGES.find((t) => M.table(doc, t).has(id)) ?? null;
 export const bodyFor = (id: string) => { const t = tableOf(id); return t ? M.bodyOf(doc, t, id) : undefined; };
 export function digest(id: string): Digest {
   let d = digests.get(id);
@@ -77,9 +81,10 @@ const LOCAL = 'local';
 export const undo = new Y.UndoManager(M.TABLES.map((t) => M.table(doc, t)), { trackedOrigins: new Set([LOCAL, ySyncPluginKey]), captureTimeout: 600 });
 undo.destroy = () => {}; // an editor that closes would end the history of the whole window
 export const history = new Cell({ undo: false, redo: false });
-const told = () => history.set({ undo: undo.undoStack.length > 0, redo: undo.redoStack.length > 0 });
+// A message with “Undo” goes away at the next change: its button would take back that one instead.
+const told = () => { history.set({ undo: undo.undoStack.length > 0, redo: undo.redoStack.length > 0 }); if (toasts.value.some((t) => t.undo)) toasts.set(toasts.value.filter((t) => !t.undo)); };
 undo.on('stack-item-added', (e) => { if (!e.stackItem.meta.has('page')) e.stackItem.meta.set('page', ui.value.page); told(); });
-undo.on('stack-item-popped', (e) => { told(); const page = e.stackItem.meta.get('page') as string | undefined, r = page && rowOf(now(), page); if (r && !r.gone && page !== ui.value.page) go({ page, story: r.story }); });
+undo.on('stack-item-popped', (e) => { told(); const page = e.stackItem.meta.get('page') as string | undefined, r = page && rowOf(now(), page); if (r && M.isLive(now(), r.id) && page !== ui.value.page) go({ page, story: r.story }); });
 undo.on('stack-cleared', told);
 /** One change, one step back. */
 export function act<T>(f: () => T): T { undo.stopCapturing(); const r = doc.transact(f, LOCAL); undo.stopCapturing(); return r; }
@@ -87,9 +92,8 @@ export function act<T>(f: () => T): T { undo.stopCapturing(); const r = doc.tran
 export const typing = (f: () => void) => doc.transact(f, LOCAL);
 export const stamp = () => ({ at: Date.now(), by: me().name });
 
-export type PageRow = (M.Story | M.Section | M.Scene) & { tint?: number };
-export const rowOf = (d: M.Data, id: string): PageRow | undefined => d.scenes.get(id) ?? d.sections.get(id) ?? d.stories.get(id);
-export const kindOfPage = (d: M.Data, id: string) => (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : 'story');
+export const rowOf = M.pageOf;
+export const kindOfPage = (d: M.Data, id: string) => (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : d.chapters.has(id) ? 'chapter' : 'story');
 export function edit(id: string, p: Partial<M.Scene & M.Section>, typed = false) {
   const t = tableOf(id); if (t) (typed ? typing : act)(() => M.patch(doc, t, id, { ...p, ...stamp() } as never));
 }
@@ -100,26 +104,48 @@ export function addScene(section: string, index: number, more: Partial<M.Scene> 
   const s = now().sections.get(section)!, rows = M.scenesIn(now(), section);
   return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...more }));
 }
-export function addSection(story: string): string {
-  const rows = M.sectionsOf(now(), story);
-  return act(() => M.insert(doc, 'sections', { story, title: '', hook: '', ord: ordFor('sections', rows, rows.length), tint: rows.length % 8, ...stamp() }));
+/** A new section at the end of a chapter: the one looked at, else the last one. */
+export function addSection(story: string, chapter = (M.chapterOf(now(), ui.value.page) ?? M.chaptersOf(now(), story).at(-1))?.id): string {
+  const rows = M.sectionsIn(now(), story, chapter);
+  return act(() => M.insert(doc, 'sections', { story, chapter, title: '', hook: '', ord: ordFor('sections', rows, rows.length), tint: M.sectionsOf(now(), story).length % 8, ...stamp() }));
+}
+/** A new chapter at the end. The first one of a story takes all its sections. With `from`, it starts at that section and takes the ones that follow it. */
+export function addChapter(story: string, from?: string): string {
+  const all = M.chaptersOf(now(), story), was = from ? M.chapterOf(now(), from) : undefined, home = M.sectionsIn(now(), story, was?.id), taken = from ? home.slice(home.findIndex((s) => s.id === from)) : all.length ? [] : home;
+  return act(() => {
+    const id = M.insert(doc, 'chapters', { story, title: '', hook: '', ord: ordFor('chapters', all, !from ? all.length : was ? all.indexOf(was) + 1 : 0), ...stamp() });
+    for (const s of taken) M.patch(doc, 'sections', s.id, { chapter: id });
+    return id;
+  });
 }
 const ordFor = (t: M.Table, rows: { id: string; ord: number }[], index: number) => M.ordAt(rows, index, (id, ord) => M.patch(doc, t, id, { ord } as never));
-export function moveScene(id: string, section: string, index: number) {
-  const all = M.scenesIn(now(), section), was = all.findIndex((s) => s.id === id), rows = all.filter((s) => s.id !== id), at = was >= 0 && was < index ? index - 1 : index;
-  if (was === at) return;
-  act(() => M.patch(doc, 'scenes', id, { section, ord: ordFor('scenes', rows, at) }));
+/** Puts a row at `index` among `all`, the rows of the place it goes to. */
+function move(t: M.Table, id: string, all: { id: string; ord: number }[], index: number, to: object = {}) {
+  const was = all.findIndex((r) => r.id === id), rows = all.filter((r) => r.id !== id), at = was >= 0 && was < index ? index - 1 : index;
+  if (was !== at) act(() => M.patch(doc, t, id, { ...to, ord: ordFor(t, rows, at) } as never));
 }
-export function moveSection(id: string, index: number) {
-  const s = now().sections.get(id)!, all = M.sectionsOf(now(), s.story), was = all.findIndex((x) => x.id === id), rows = all.filter((x) => x.id !== id), at = was < index ? index - 1 : index;
-  if (was !== at) act(() => M.patch(doc, 'sections', id, { ord: ordFor('sections', rows, at) }));
+export const moveScene = (id: string, section: string, index: number) => move('scenes', id, M.scenesIn(now(), section), index, { section });
+export const moveSection = (id: string, chapter: string | undefined, index: number) => move('sections', id, M.sectionsIn(now(), now().sections.get(id)!.story, chapter), index, { chapter });
+export const moveChapter = (id: string, index: number) => move('chapters', id, M.chaptersOf(now(), now().chapters.get(id)!.story), index);
+
+export function remove(t: M.Table, id: string) { act(() => M.patch(doc, t, id, { gone: Date.now() } as never)); stepOut(id); }
+/** The page looked at went away with `id`: look at what that was in. */
+const stepOut = (id: string) => { const { page } = ui.value; if (page && !M.isLive(now(), page)) go({ page: M.around(now(), id).find((p) => M.isLive(now(), p.id))?.id ?? '' }); };
+/** Deletes a page with everything in it. The message has a way back. */
+export function erase(id: string) {
+  const kind = kindOfPage(now(), id), title = rowOf(now(), id)!.title;
+  remove(tableOf(id)!, id);
+  if (kind === 'story') go({ story: M.storiesOf(now())[0]?.id ?? '', page: '' });
+  toast(`${title ? `“${title}”` : `The ${kind}`} was deleted.`, false, true);
 }
-export function remove(t: M.Table, id: string) {
-  const row = now()[t].get(id) as { story: string; section?: string } | undefined;
-  act(() => M.patch(doc, t, id, { gone: Date.now() } as never));
-  if (ui.value.page === id) go({ page: row?.section ?? (row && row.story !== id ? row.story : '') });
+/** Deletes only the chapter. Its sections keep their place in the story: at the end of the chapter before it, or outside of any chapter. */
+export function ungroup(id: string) {
+  const c = now().chapters.get(id)!, all = M.chaptersOf(now(), c.story), to = all[all.indexOf(c) - 1]?.id, last = M.sectionsIn(now(), c.story, to).at(-1)?.ord ?? 0;
+  act(() => { M.sectionsIn(now(), c.story, id).forEach((s, i) => M.patch(doc, 'sections', s.id, { chapter: to, ord: last + 1 + i })); M.patch(doc, 'chapters', id, { gone: Date.now() }); });
+  stepOut(id); toast('The chapter was deleted, its sections stay.', false, true);
 }
-export const restore = (t: M.Table, id: string) => act(() => M.patch(doc, t, id, { gone: undefined } as never));
+/** Brings back a deleted page, and what it was in. */
+export const restore = (id: string) => act(() => { for (const p of [{ id }, ...M.around(now(), id)]) M.patch(doc, tableOf(p.id)!, p.id, { gone: undefined }); });
 export const decide = (c: M.Conflict, side: 'mine' | 'theirs') => act(() => settle(schema, doc, c, side));
 
 /** The hole and the answers that lead to a scene are edited here, so that the last one removed frees it. */
@@ -185,6 +211,6 @@ export async function start() {
   Y.applyUpdate(doc, new Uint8Array(s.doc), 'remote'); if (s.aware) applyAwarenessUpdate(aware, new Uint8Array(s.aware), 'remote');
   iAm();
   const stories = M.storiesOf(now()), story = stories.find((x) => x.id === s.prefs.story) ?? stories[0], page = story && s.prefs.page ? rowOf(now(), s.prefs.page) : undefined;
-  ui.set({ ...ui.value, story: story?.id ?? '', page: page && !page.gone && page.story === story?.id ? page.id : '', view: s.prefs.view ?? 'map', side: s.prefs.side ?? true, outline: s.prefs.outline ?? true });
+  ui.set({ ...ui.value, story: story?.id ?? '', page: page && M.isLive(now(), page.id) && page.story === story?.id ? page.id : '', view: s.prefs.view ?? 'map', side: s.prefs.side ?? true, outline: s.prefs.outline ?? true });
   aware.setLocalStateField('page', ui.value.page);
 }
