@@ -23,16 +23,16 @@ export function openSheet(id: string) {
 function Entry({ s, faint, read, row }: { s: Sheet; faint: boolean; read?: boolean; row?: HTMLAttributes<HTMLElement> }) {
   const d = useData(), u = useUi(), p = useCell(prefs), [big, setBig] = useState(''), open = !!p.open?.includes(s.id), cover = coverOf(d, s), pictures = pinsOf(d, s.id).filter((x) => x.file), text = digest(s.id), name = nameOf(s), find = useNames(s.id), whys = useWhys(), toggle = () => keep('open', [s.id], !open); useTexts();
   useEffect(() => { if (!open) return; const t = setTimeout(() => markSeen(s.id), 1500); return () => clearTimeout(t); }, [open, s.at]);
-  return <article id={`sheet-${s.id}`} className={cx('entry', open && 'open')}>
+  return <article id={`sheet-${s.id}`} data-page={s.id} className={cx('entry', open && 'open')}>
     <div {...row} className={cx('row', faint && !open && 'away', !read && u.page === s.id && 'on', row?.className)} draggable={!!row && !open} onContextMenu={read ? undefined : menuFor(s.id)}>
       <button className="fold" aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${name}`} onClick={toggle}><ChevronRight size={15} /></button>
-      {open && !read ? <><Badge of={s} /><Field className="name" name={s.kind !== 'note'} value={s.title} label={s.kind === 'term' ? 'Word' : `Name of the ${s.kind}`} autoFocus={!s.title} onChange={(v) => edit(s.id, { title: v }, true)} /></> : <button className="name" onClick={toggle}><Badge of={s} /><span>{name}</span></button>}
+      {open && !read ? <><Badge of={s} /><Field of={`${s.id}.title`} className="name" name={s.kind !== 'note'} value={s.title} label={s.kind === 'term' ? 'Word' : `Name of the ${s.kind}`} autoFocus={!s.title} onChange={(v) => edit(s.id, { title: v }, true)} /></> : <button className="name" onClick={toggle}><Badge of={s} /><span>{name}</span></button>}
       <small>{!open && (s.tags ?? s.aka)?.[0]}{newsOf(p, s) && <b className="news" title="New to you, or changed since you read it" />}</small>
       {!read && <IconButton icon={ArrowUpRight} size={15} label={`Open the page of ${name}`} onClick={() => go({ page: s.id, view: 'page' })} />}
     </div>
-    {open && <div className="sheet" data-page={s.id}>
+    {open && <div className="sheet">
       {cover?.file && <button className="look" aria-label={`Look closer at ${name}`} onClick={() => setBig(cover.id)}><Pic file={cover.file} kind={cover.kind} play={cover.kind === 'video'} text={cover.text} /></button>}
-      {read ? s.hook && <p className="hook"><Told text={s.hook} /></p> : <Field className="hook" self={s.id} lines={!onStage(s)} value={s.hook} label={ASK[s.kind]} onChange={(v) => edit(s.id, { hook: v }, true)} />}
+      {read ? s.hook && <p className="hook"><Told text={s.hook} of={`${s.id}.hook`} /></p> : <Field of={`${s.id}.hook`} className="hook" self={s.id} lines={!onStage(s)} value={s.hook} label={ASK[s.kind]} onChange={(v) => edit(s.id, { hook: v }, true)} />}
       {s.kind !== 'note' && <SheetFacts s={s} read={read} />}
       {text.text.trim() && <Prose blocks={text.json.content ?? []} data={d} find={find} whys={whys} />}
       <PartsRead id={s.id} data={d} find={find} whys={whys} />

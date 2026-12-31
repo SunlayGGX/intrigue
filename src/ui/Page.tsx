@@ -3,14 +3,14 @@ import { useEffect, useState, type DragEvent } from 'react';
 import { ArrowLeft, ArrowRight, ImagePlus, LayoutDashboard, MessageSquare, Plus, Scissors, Split, Star, Tent, Trash2 } from 'lucide-react';
 import { chapterNumber, chapterOf, chaptersOf, commentsOn, contextOf, coverOf, isLive, optionsOf, patch, pinsOf, scenesIn, scenesOf, sectionsIn, whysOn, type Pin, type Scene } from '../core/model.ts';
 import { minutesLabel } from '../core/text.ts';
-import { ASK, Appears, Facts } from './Cast.tsx';
+import { ASK, Appears, Facts, tagOf } from './Cast.tsx';
 import { Editor } from './Editor.tsx';
 import { Parts } from './Parts.tsx';
 import { IconButton, Pic, cx, ratio } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { Bead, chapterName, titleOf } from './Outline.tsx';
 import { holds, menuFor } from './PageMenu.tsx';
-import { whenLabel } from './Prose.tsx';
+import { Explained, Told, whenLabel } from './Prose.tsx';
 import { Choice, comment, removed } from './Side.tsx';
 import { act, addChapter, addContext, addFiles, addScene, addSection, bodyFor, doc, edit, go, kindOfPage, markSeen, minutesFor, pickFiles, remove, rowOf, tableOf, useData, useNight, useTexts, useUi } from './store.ts';
 import { newId } from '../core/model.ts';
@@ -18,7 +18,7 @@ import { newId } from '../core/model.ts';
 /** Pictures in rows of even height, whatever their shapes. */
 export function Gallery({ pins, onOpen, height = 190, actions }: { pins: Pin[]; onOpen(p: Pin): void; height?: number; actions?(p: Pin): React.ReactNode }) {
   return <div className="gallery">{pins.map((p) => <figure key={p.id} style={{ flexGrow: ratio(p), flexBasis: ratio(p) * height, maxWidth: ratio(p) * height * 1.7 }}>
-    <button aria-label={p.text || 'Look closer'} style={{ aspectRatio: ratio(p) }} onClick={() => onOpen(p)}><Pic thumb={p.kind === 'image'} play={p.kind === 'video'} file={p.file!} kind={p.kind} text={p.text} /></button>{actions && <div className="float">{actions(p)}</div>}{p.text && <figcaption>{p.text}</figcaption>}</figure>)}</div>;
+    <button aria-label={p.text || 'Look closer'} style={{ aspectRatio: ratio(p) }} onClick={() => onOpen(p)}><Pic thumb={p.kind === 'image'} play={p.kind === 'video'} file={p.file!} kind={p.kind} text={p.text} /></button>{actions && <div className="float">{actions(p)}</div>}{p.text && <figcaption><Told text={p.text} of={`${p.id}.text`} /></figcaption>}</figure>)}</div>;
 }
 /** One picture over everything, with arrows to the others. */
 export function Lightbox({ pins, at, onClose, onMove }: { pins: Pin[]; at: string; onClose(): void; onMove(id: string): void }) {
@@ -26,7 +26,7 @@ export function Lightbox({ pins, at, onClose, onMove }: { pins: Pin[]; at: strin
   useNight(true);
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') onClose(); else return; e.preventDefault(); e.stopPropagation(); }; window.addEventListener('keydown', f, true); return () => window.removeEventListener('keydown', f, true); });
   if (!p) return null;
-  return <div className="lightbox" role="dialog" aria-label={p.text || 'Picture'} onClick={(e) => { if (!(e.target as HTMLElement).closest('.pic, button')) onClose(); }}><Pic file={p.file!} kind={p.kind} text={p.text} />{p.text && <p>{p.text}</p>}{pins.length > 1 && <><IconButton className="prev" icon={ArrowLeft} label="Previous" onClick={() => step(-1)} /><IconButton className="next" icon={ArrowRight} label="Next" onClick={() => step(1)} /></>}</div>;
+  return <div className="lightbox" role="dialog" aria-label={p.text || 'Picture'} onClick={(e) => { if (!(e.target as HTMLElement).closest('.pic, button')) onClose(); }}><Pic file={p.file!} kind={p.kind} text={p.text} />{p.text && <p><Told text={p.text} of={`${p.id}.text`} /></p>}{pins.length > 1 && <><IconButton className="prev" icon={ArrowLeft} label="Previous" onClick={() => step(-1)} /><IconButton className="next" icon={ArrowRight} label="Next" onClick={() => step(1)} /></>}</div>;
 }
 
 export function Page() {
@@ -39,15 +39,15 @@ export function Page() {
   const write = { focus: u.focus, onPick: (r: string) => go({ focus: r, side: true, tab: d.comments.get(r)?.why ? 'notes' : 'comments' }), onRemark: (r: string, quote: string) => comment({ on: id, id: r, quote }) };
   const drop = (e: DragEvent) => { setOver(false); if (e.dataTransfer.files.length && !e.defaultPrevented) { e.preventDefault(); void addFiles(id, e.dataTransfer.files); } };
   return <div className="page-scroll" data-page={id} data-tint={section?.tint} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }} onDrop={drop}>
-    <style>{open.map((c) => `[data-remark="${CSS.escape(c.id)}"]`).join() + (open.length ? '{ border-bottom: 2px solid var(--thread); cursor: pointer; }' : '') + (whys.length ? whys.map((c) => `[data-remark="${CSS.escape(c.id)}"]`).join() + '{ border-bottom: 2px dotted var(--wait); cursor: pointer; }' : '')}</style>
+    <style>{open.map((c) => `[data-remark="${CSS.escape(c.id)}"]`).join() + (open.length ? '{ border-bottom: 2px solid var(--thread); cursor: pointer; }' : '') + (whys.length ? whys.map((c) => `[data-remark="${CSS.escape(c.id)}"]`).join() + '{ border-bottom: 2px dotted var(--wait); cursor: pointer; }' : '') + (u.focus ? `[data-remark="${CSS.escape(u.focus)}"] { background: var(--thread-soft); }` : '')}</style>
     <article className="page" key={id}>
       {cover?.file && <button className={cx('hero', kind === 'character' && 'portrait')} aria-label="Look closer" onClick={() => setBig(cover.id)}><Pic file={cover.file} kind={cover.kind} play={cover.kind === 'video'} text={cover.text} /></button>}
       <nav className="crumbs">{chapter && (chapter.id === id ? <span>{chapterNumber(d, chapter)}</span> : <button onClick={() => go({ page: chapter.id })}>{chapterName(d, chapter)}</button>)}{section && kind === 'scene' && <button onClick={() => go({ page: section.id })}><i className="dot" />{section.title || 'Untitled section'}</button>}{kind === 'section' && <span><i className="dot" />Section</span>}{kind === 'story' && <span>Story</span>}{d.sheets.has(id) && <span>{{ character: 'Character', location: 'Location', term: 'Glossary', note: 'Side note' }[kind as 'note']}</span>}
         {kind === 'scene' && <span className="nth"><IconButton icon={ArrowLeft} size={15} label="Previous scene" disabled={n < 1} onClick={() => go({ page: all[n - 1].id })} />{n + 1} of {all.length}<IconButton icon={ArrowRight} size={15} label="Next scene" disabled={n >= all.length - 1} onClick={() => go({ page: all[n + 1].id })} /></span>}<small>{minutesLabel(kind === 'story' || kind === 'chapter' || kind === 'section' ? scenesOf(d, id).reduce((m, x) => m + minutesFor(d, x), 0) : minutesFor(d, row))} to read</small></nav>
-      <Field className="title" name={kind === 'character' || kind === 'location' || kind === 'term'} value={row.title} label={kind === 'term' ? 'Word' : d.sheets.has(id) ? `Name of the ${kind}` : kind === 'context' ? 'Before the story' : `Title of the ${kind}`} autoFocus={!row.title} onChange={(v) => edit(id, { title: v }, true)} />
-      <Field className="hook" value={row.hook} lines={kind === 'note' || kind === 'term'} self={id} label={ASK[kind]} onChange={(v) => edit(id, { hook: v }, true)} />
+      <Field of={`${id}.title`} className="title" name={kind === 'character' || kind === 'location' || kind === 'term'} value={row.title} label={kind === 'term' ? 'Word' : d.sheets.has(id) ? `Name of the ${kind}` : kind === 'context' ? 'Before the story' : `Title of the ${kind}`} autoFocus={!row.title} onChange={(v) => edit(id, { title: v }, true)} />
+      <Field of={`${id}.hook`} className="hook" value={row.hook} lines={kind === 'note' || kind === 'term'} self={id} label={ASK[kind]} onChange={(v) => edit(id, { hook: v }, true)} />
       <Facts id={id} />
-      {kind === 'scene' && <div className="chips"><button className="tag" onClick={() => go({ side: true, tab: 'about' })}><Bead scene={s} />{s.kind === 'gap' ? 'Gap' : s.kind === 'ending' ? 'Ending' : s.need === 'must' ? 'Mandatory' : 'Optional'}</button>{pole && !pole.gone && <span className="tag"><Tent size={13} />{pole.name}</span>}{s.cut !== 'keep' && <span className="tag"><Scissors size={13} />{s.cut === 'cut' ? 'Cut' : 'Can be cut'}</span>}{s.onlyIf.length > 0 && <span className="tag"><Split size={13} />{whenLabel(d, s.onlyIf)}</span>}{s.tags.map((t) => <span className="tag" key={t}>{t}</span>)}</div>}
+      {kind === 'scene' && <div className="chips"><button className="tag" onClick={() => go({ side: true, tab: 'about' })}><Bead scene={s} />{s.kind === 'gap' ? 'Gap' : s.kind === 'ending' ? 'Ending' : s.need === 'must' ? 'Mandatory' : 'Optional'}</button>{pole && !pole.gone && <span className="tag"><Tent size={13} />{pole.name}</span>}{s.cut !== 'keep' && <span className="tag"><Scissors size={13} />{s.cut === 'cut' ? 'Cut' : 'Can be cut'}</span>}{s.onlyIf.length > 0 && <span className="tag"><Split size={13} />{whenLabel(d, s.onlyIf)}</span>}{s.tags.map((t) => <span className="tag" key={t}><Told text={t} of={tagOf(id, 'tags', t)} bare apart /></span>)}<Explained of={s.tags.map((t) => tagOf(id, 'tags', t))} /></div>}
       {kind === 'character' ? <Parts key={id} id={id} {...write} /> : <Editor key={id} id={id} body={body} {...write} hint={{ location: 'What it looks like, what happens there. Drop pictures here.', term: 'Where it comes from, how people use it. Drop pictures here.', note: 'Anything that is worth more than a line.', context: 'The world, the group, and what went wrong before the first scene. Drop pictures here.' }[kind as 'note']} />}
       {kind === 'scene' && (s.kind === 'ending' && !optionsOf(d, id).length ? null : <section className="block"><h2>Player choice</h2><Choice scene={s} /></section>)}
       {(kind === 'character' || kind === 'location') && <section className="block"><h2>In the story</h2><Appears id={id} /></section>}

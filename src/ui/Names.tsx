@@ -7,6 +7,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { PanelRight } from 'lucide-react';
 import { isLive, sheetsOf, type Data } from '../core/model.ts';
 import { finder } from '../core/names.ts';
+import { wordsOf } from '../core/text.ts';
 import { Item } from './bits.tsx';
 import { Glance, OpenIt } from './Cast.tsx';
 import { openSheet } from './Shelves.tsx';
@@ -16,18 +17,20 @@ export type Find = ReturnType<typeof finder>;
 /** Finds names in a text of the story. A new function only when somebody or some place is called differently. */
 export function useNames(self = ''): Find {
   const d = useData(), { story } = useUi();
-  if (last.sheets !== d.sheets || last.story !== story) { const key = JSON.stringify((['character', 'location', 'term'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka, s.titles])); last = { sheets: d.sheets, story, key, all: key === last.key ? last.all : new Map() }; }
+  if (last.sheets !== d.sheets || last.story !== story) { const key = JSON.stringify((['character', 'location', 'term'] as const).flatMap((k) => sheetsOf(d, story, k)).map((s) => [s.id, s.title, s.aka, s.titles])); last = { ...(key === last.key ? last : { all: new Map(), words: new Set((JSON.parse(key) as [string, string, string[]?, string[]?][]).flatMap(([, title, aka, titles]) => [title, ...(aka ?? []), ...(titles ?? [])]).flatMap(wordsOf).map((w) => w.word.toLowerCase())) }), sheets: d.sheets, story, key }; }
   if (!last.all.has(self)) last.all.set(self, finder(d, story, self || undefined));
   return last.all.get(self)!;
 }
 /** Shared by every box on screen. */
-let last: { sheets?: Data['sheets']; story: string; key: string; all: Map<string, Find> } = { story: '', key: '', all: new Map() };
+let last: { sheets?: Data['sheets']; story: string; key: string; all: Map<string, Find>; words: Set<string> } = { story: '', key: '', all: new Map(), words: new Set() };
+/** A word of a name in this story: no dictionary has it, and still it is not a typo. */
+export const inName = (word: string) => last.words.has(word.toLowerCase());
 
-const KEY = new PluginKey<DecorationSet>('names');
-/** Marks the names in the editor, on screen only: the shared text does not change. A name is not a typo, so it is not spell-checked. */
+export const NAMES = new PluginKey<DecorationSet>('names'), KEY = NAMES;
+/** Marks the names in the editor, on screen only: the shared text does not change. */
 export const names = (find: { current: Find }) => Extension.create({ name: 'names', addProseMirrorPlugins: () => [namesPlugin(find)] });
 export function namesPlugin(find: { current: Find }) {
-  const mark = (doc: Node) => { const l: Decoration[] = []; doc.descendants((n, at) => { if (!n.isTextblock) return true; for (const x of find.current(n.textBetween(0, n.content.size, undefined, '\ufffc'))) l.push(Decoration.inline(at + 1 + x.from, at + 1 + x.to, { class: 'named', 'data-sheet': x.sheet, spellcheck: 'false' })); return false; }); return DecorationSet.create(doc, l); };
+  const mark = (doc: Node) => { const l: Decoration[] = []; doc.descendants((n, at) => { if (!n.isTextblock) return true; for (const x of find.current(n.textBetween(0, n.content.size, undefined, '\ufffc'))) l.push(Decoration.inline(at + 1 + x.from, at + 1 + x.to, { class: 'named', 'data-sheet': x.sheet })); return false; }); return DecorationSet.create(doc, l); };
   return new Plugin({ key: KEY, state: { init: (_, s) => mark(s.doc), apply: (t, was, _old, s) => (t.docChanged || t.getMeta(KEY) ? mark(s.doc) : was) }, props: { decorations: (s) => KEY.getState(s) } });
 }
 export const remark = (v: EditorView) => v.dispatch(v.state.tr.setMeta(KEY, true));

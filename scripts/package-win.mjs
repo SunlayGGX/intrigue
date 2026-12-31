@@ -20,7 +20,7 @@ const notices = new Map(), mit = readFileSync('LICENSE', 'utf8').split('\n').sli
     add(Object.keys(p.dependencies ?? {}));
   }
 })(Object.keys(pkg.dependencies));
-writeFileSync('public/licenses.txt', `\ufeffIntrigue contains the work of other people. Thank you.\n\n${[...notices.values()].join(`\n\n${'='.repeat(80)}\n\n`)}\n`);
+writeFileSync('public/licenses.txt', `\ufeffIntrigue contains the work of other people. Thank you.\n\nThe spell checker is Hunspell (MPL 1.1, GPL 2.0 or LGPL 2.1, https://github.com/hunspell/hunspell), built by hunspell-asm.\n\n${[...notices.values()].join(`\n\n${'='.repeat(80)}\n\n`)}\n`);
 
 execFileSync('npm', ['run', 'build'], { stdio: 'inherit', shell: true });
 await makeArt('release/art');

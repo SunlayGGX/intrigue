@@ -10,7 +10,7 @@ import { mediaIn } from '../src/main/media.ts';
 import { called, finder } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
-import { anchor, fold, isBlank, plainText, screens, speakers } from '../src/core/text.ts';
+import { anchor, fold, isBlank, locate, nthOf, plainText, screens, speakers, wordsOf } from '../src/core/text.ts';
 
 const me = { name: 'Ana', color: '#000000' };
 const p = (text: string): Json => ({ type: 'paragraph', attrs: { textAlign: null }, content: text ? [{ type: 'text', text }] : undefined });
@@ -276,4 +276,10 @@ test('the subjects of a character: searched, told to the model, their pictures s
   const copy = () => { const d = new Y.Doc(); Y.applyUpdate(d, Y.encodeStateAsUpdate(base)); return d; }, mine = copy(), theirs = copy();
   patch(mine, 'parts', habits, { gone: 1 }); writeBody(schema, bodyOf(theirs, 'parts', habits)!, doc('Hums.')); part(mine, 'Voice', 2, doc('Low.')); part(theirs, 'Voice', 2, doc('Short.'));
   assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 1, 'somebody removed what the other one filled in'); assert.deepEqual(partsOf(readAll(mine), noor).map((x) => text(mine)(x.id).trim()).sort(), ['A red scarf.', 'Hums.', 'Low.', 'Short.']);
+});
+
+test('the words of a line, for a dictionary and for a side note', () => {
+  assert.deepEqual(wordsOf('L’école d\'Ana, isn’t it? See www.x.org/abc or a@b.com, Mira’s 3rd café: a-b').map((w) => w.word), ['école', 'Ana', "isn't", 'it', 'See', 'or', 'Mira', 'café']);
+  const line = 'No, no means\nno.'; assert.deepEqual(locate(line, 'no', 0), [4, 6]); assert.deepEqual(locate(line, 'no', 1), [13, 15]); assert.deepEqual(locate(line, 'no', 9), [13, 15]); assert.deepEqual(locate(line, 'means no', 0), [7, 15]); assert.equal(locate(line, 'yes'), null); assert.equal(locate(line, ' '), null);
+  assert.equal(nthOf(line, 'no', 'No, '), 0); assert.equal(nthOf(line, 'no', 'No, no means'), 1);
 });

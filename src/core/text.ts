@@ -22,6 +22,25 @@ export const speakers = (n: Json): string[] => [...new Set([...(n.type === 'spee
 
 /** A place in a text as a screen shows it: the words of the block, which one of the blocks with the same words, and how far in it. */
 export interface Place { block: string; nth: number; at: number }
+/** The words of a text, for a dictionary: without “l’” in front or “’s” behind, and without web addresses and the like. */
+export function wordsOf(text: string): { word: string; from: number; to: number }[] {
+  return [...text.matchAll(/(?<![\p{L}\p{N}\p{M}_@/\\.])\p{L}[\p{L}\p{M}]*(?:['’][\p{L}\p{M}]+)*(?![\p{L}\p{N}\p{M}_@/\\]|\.\p{L}|:\/)/gu)].map((m) => {
+    const from = m.index + (/^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu)['’](?=\p{L}{2})/iu.exec(m[0])?.[0].length ?? 0), to = m.index + m[0].length - (/\p{L}['’]s$/u.test(m[0]) ? 2 : 0);
+    return { word: text.slice(from, to).replace(/’/g, "'"), from, to };
+  }).filter((w) => w.to - w.from > 1);
+}
+/** Where words are in a line, whatever the spaces: the `nth` time that they come, or the last one. */
+export function locate(text: string, words: string, nth = 0): [from: number, to: number] | null {
+  const at = [...text.matchAll(/\S/g)].map((m) => m.index), all = at.map((i) => text[i]).join(''), some = words.replace(/\s+/g, ''); if (!some) return null;
+  let i = all.indexOf(some); for (let n = nth, k = i; n > 0 && (k = all.indexOf(some, k + 1)) >= 0; n--) i = k;
+  return i < 0 ? null : [at[i], at[i + some.length - 1] + 1];
+}
+/** How often the words come before the place that has `before` in front of it. */
+export function nthOf(text: string, words: string, before: string): number {
+  const [all, some, stop] = [text, words, before].map((x) => x.replace(/\s+/g, '')); let n = 0;
+  if (some) for (let i = all.indexOf(some); i >= 0 && i < stop.length; i = all.indexOf(some, i + 1)) n++;
+  return n;
+}
 /** Ties `id` to the words between two places, as a comment does. Null when they are not in this text any more. */
 export function anchor(doc: Json, id: string, from: Place, to: Place): Json | null {
   const blocks: Json[] = [], out = structuredClone(doc), words = (b: Json) => (b.content ?? []).map((n) => n.text ?? '').join('');

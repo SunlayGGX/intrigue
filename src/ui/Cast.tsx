@@ -1,6 +1,6 @@
 // The short answers on top of a page: who is there, where, and why. So that its text does not have to give them.
 import { useId, useState, type ReactNode } from 'react';
-import { BookA, Check, FileText, GraduationCap, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
 import { coverOf, itemsOf, insert, linkTo, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { bare, called } from '../core/names.ts';
@@ -8,7 +8,7 @@ import { many } from '../core/text.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { chapterName, titleOf } from './Outline.tsx';
-import { Told, whenLabel } from './Prose.tsx';
+import { Explained, Told, whenLabel } from './Prose.tsx';
 import { act, digest, doc, edit, go, kindOfPage, link, linkName, remove, rowOf, stamp, typing, useData, useTexts, useUi } from './store.ts';
 
 /** Somebody or some place of the scenes, unlike a word or a note. */
@@ -27,8 +27,8 @@ const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ?
 
 /** A sheet at a glance, on top of its menu. */
 export function Glance({ s }: { s: Sheet }) {
-  const has = itemsOf(useData(), s.id).map((f) => f.label).filter(Boolean), text = digest(s.id).text.trim(); useTexts();
-  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
+  const items = itemsOf(useData(), s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail) : [], text = digest(s.id).text.trim(); useTexts();
+  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
 }
 export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
 
@@ -63,26 +63,43 @@ export function Facts({ id, read }: { id: string; read?(sheet: string): void }) 
     {(!read || places.length > 0) && <Fact name="Where">
       {places.map((s) => { const face = <><Badge of={s} />{nameOf(s)}{!!s.tags?.length && <em>{s.tags.join(', ')}</em>}</>; return read ? <button key={s.id} type="button" className="who" onClick={() => read(s.id)}>{face}</button> : <Menu key={s.id} className="who" label={nameOf(s)} button={face}><Glance s={s} /><Item icon={X} onClick={() => link(id, s.id, 'out')}>Not here</Item><OpenIt s={s} /></Menu>; })}
       {!read && <Pick id={id} kind="location" here={new Set(places.map((s) => s.id))} ask="Where is it?" />}{next('location', 'In its scenes')}</Fact>}
-    {scene && (!read || why) && <Fact name="Why">{read ? <Told text={why} /> : <Field value={why} label="Why does this scene matter?" onChange={(v) => edit(id, { why: v }, true)} />}</Fact>}
+    {scene && (!read || why) && <Fact name="Why">{read ? <Told text={why} of={`${id}.why`} /> : <Field of={`${id}.why`} value={why} label="Why does this scene matter?" onChange={(v) => edit(id, { why: v }, true)} />}</Fact>}
     {scene && (!read || learns.length > 0) && <Fact name="Learns"><Lines of={p as Scene} read={!!read} what="Something else" ask="What does the player learn?" hint="A move, a rule, a secret…" /></Fact>}
     {!scene && learns.length > 0 && <Fact name="Learns"><span className="then">In its scenes{learns.map((x) => <button key={x.id} type="button" className="tag" title={`In “${titleOf(x.of)}”${x.tutorial ? ', with a tutorial' : ''}`} onClick={() => go({ page: x.of.id })}>{x.tutorial && <GraduationCap size={14} />}{x.label}</button>)}</span></Fact>}
   </dl>;
 }
 
+/** Tags have no row of their own: a note on one goes with its words. */
+export const tagOf = (id: string, as: string, tag: string) => `${id}.${as} ${tag}`;
 export function Tags({ id, tags, known, hint, read, as = 'tags' }: { id: string; tags: string[]; as?: 'tags' | 'aka' | 'titles'; /** Offered while typing. */ known: string[]; hint: string; read?: boolean }) {
   const [text, setText] = useState(''), list = useId(), set = (l: string[]) => edit(id, { [as]: l } as { tags: string[] }), add = () => { const l = text.split(',').map((t) => t.trim()).filter((t) => t && !tags.includes(t)); if (l.length) set([...tags, ...l]); setText(''); };
-  if (read) return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}</span>)}</div>;
-  return <div className="tags">{tags.map((t) => <span key={t} className="tag">{t}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={{ aka: 'Add another name', titles: 'Add a title', tags: 'Add a tag' }[as]} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist></div>;
+  const word = (t: string) => <Told text={t} of={tagOf(id, as, t)} bare apart />, told = <Explained of={tags.map((t) => tagOf(id, as, t))} />;
+  if (read) return <div className="tags">{tags.map((t) => <span key={t} className="tag">{word(t)}</span>)}{told}</div>;
+  return <div className="tags">{tags.map((t) => <span key={t} className="tag">{word(t)}<button type="button" aria-label={`Remove ${t}`} onClick={() => set(tags.filter((x) => x !== t))}><X size={12} /></button></span>)}<input spellCheck={as !== 'aka'} value={text} list={list} placeholder={tags.length ? 'Add' : hint} aria-label={{ aka: 'Add another name', titles: 'Add a title', tags: 'Add a tag' }[as]} onChange={(e) => setText(e.target.value)} onBlur={add} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><datalist id={list}>{[...new Set(known)].filter((t) => !tags.includes(t)).sort().map((t) => <option key={t} value={t} />)}</datalist>{told}</div>;
+}
+/** What can be known of a character in a word or two, and an example of it. */
+const TRAITS: [label: string, hint: string][] = [['Age', '34'], ['Birthday', 'First day of winter'], ['Gender', 'Woman, man…'], ['Race', 'Human, elf…'], ['Origin', 'The valley'], ['Occupation', 'Mechanic'], ['Height', '1.70 m'], ['Weight', '65 kg'], ['Build', 'Thin, broad shoulders…'], ['Measurements', 'Chest, waist, shoes…'], ['Eyes', 'Green'], ['Hair', 'Black, in a bun'], ['Skin', 'Tanned, a scar…']];
+/** Who a character is on paper: a small box for each thing that is known, and none for the others. */
+function Traits({ s, read }: { s: Sheet; read?: boolean }) {
+  const d = useData(), list = itemsOf(d, s.id), [last, setLast] = useState({ id: '', other: false }), say = (x: ListItem, c: Partial<ListItem>) => typing(() => { patch(doc, 'items', x.id, c); patch(doc, 'sheets', s.id, stamp()); });
+  const add = (label: string, ord: number) => setLast({ id: act(() => insert(doc, 'items', { story: s.story, on: s.id, label, detail: '', ord })), other: !label }), into = (id: string) => document.getElementById(`t${id}`)?.querySelector<HTMLElement>('.known')?.focus();
+  if (read) return <div className="traits">{list.filter((x) => x.detail).map((x) => <div key={x.id} className="trait"><small><Told text={x.label} of={`${x.id}.label`} bare /></small><Told text={x.detail} of={`${x.id}.detail`} /></div>)}</div>;
+  return <div className="traits">{list.map((x) => <div key={x.id} id={`t${x.id}`} className="trait">
+    {x.ord > TRAITS.length ? <Field of={`${x.id}.label`} className="label" value={x.label} label="What is it?" autoFocus={last.id === x.id && last.other} onChange={(label) => say(x, { label })} onEnter={() => into(x.id)} /> : <small>{x.label}</small>}
+    <Field of={`${x.id}.detail`} className="known" value={x.detail} label={x.label || 'Answer'} placeholder={TRAITS.find(([t]) => t === x.label)?.[1] ?? '…'} autoFocus={last.id === x.id && !last.other} onChange={(detail) => say(x, { detail })} />
+    {!x.detail && <IconButton icon={X} size={13} label={`Remove ${x.label || 'this detail'}`} onClick={() => remove('items', x.id)} />}</div>)}
+    <Menu className={list.length ? 'icon' : 'btn quiet'} label="Add to the identity" button={list.length ? <Plus size={16} /> : <><IdCard size={16} />Age, race, height…</>}>{TRAITS.map(([t], i) => !list.some((x) => x.label === t) && <Item key={t} onClick={() => add(t, i + 1)}>{t}</Item>)}<hr /><Item icon={Plus} onClick={() => add('', Math.max(TRAITS.length, ...list.map((x) => x.ord)) + 1)}>Something else</Item></Menu></div>;
 }
 const TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
-/** What a character would say, their titles and other names. The forms of a word. Of a location: what kind of place it is, and what has to be found there. */
+/** What a character would say, their titles, other names and identity. The forms of a word. Of a location: what kind of place it is, and what has to be found there. */
 export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
   const d = useData();
   if (s.kind === 'character') return <>
-    {read ? s.quote && <p className="quote"><Told text={s.quote} /></p> : <Field className="quote" self={s.id} lines value={s.quote ?? ''} label="Something only this character would say" onChange={(v) => edit(s.id, { quote: v }, true)} />}
-    {(!read || !!s.titles?.length || !!s.aka?.length) && <dl className="facts">
+    {read ? s.quote && <p className="quote"><Told text={s.quote} of={`${s.id}.quote`} /></p> : <Field of={`${s.id}.quote`} className="quote" self={s.id} lines value={s.quote ?? ''} label="Something only this character would say" onChange={(v) => edit(s.id, { quote: v }, true)} />}
+    {(!read || !!s.titles?.length || !!s.aka?.length || itemsOf(d, s.id).some((x) => x.detail)) && <dl className="facts">
       {(!read || !!s.titles?.length) && <Fact name="Titles"><Tags id={s.id} as="titles" read={read} tags={s.titles ?? []} known={[]} hint="Captain, keeper of the line…" /></Fact>}
-      {(!read || !!s.aka?.length) && <Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact>}</dl>}</>;
+      {(!read || !!s.aka?.length) && <Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact>}
+      {(!read || itemsOf(d, s.id).some((x) => x.detail)) && <Fact name="Identity"><Traits s={s} read={read} /></Fact>}</dl>}</>;
   if (s.kind === 'term') return read && !s.aka?.length ? null : <dl className="facts"><Fact name="Other forms"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Plural, short form…" /></Fact></dl>;
   return <dl className="facts">
     {(!read || !!s.tags?.length) && <Fact name="Type"><Tags id={s.id} read={read} tags={s.tags ?? []} known={[...TYPES, ...sheetsOf(d, s.story, 'location').flatMap((x) => x.tags ?? [])]} hint="Town, dungeon, safe area…" /></Fact>}
@@ -93,9 +110,9 @@ export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
 function Lines({ of: p, read, what, ask, hint }: { of: Sheet | Scene; read?: boolean; what: string; ask: string; hint: string }) {
   const d = useData(), list = itemsOf(d, p.id), scene = d.scenes.has(p.id), [last, setLast] = useState('');
   const add = () => setLast(act(() => insert(doc, 'items', { story: p.story, on: p.id, label: '', detail: '', ord: (list.at(-1)?.ord ?? 0) + 1 }))), say = (x: ListItem, c: Partial<ListItem>, typed = true) => (typed ? typing : act)(() => { patch(doc, 'items', x.id, c); patch(doc, scene ? 'scenes' : 'sheets', p.id, stamp()); });
-  if (read) return <ul className="has">{list.filter((x) => x.label).map((x) => <li key={x.id}><b>{x.label}</b>{x.detail && <span><Told text={x.detail} /></span>}{x.tutorial && <span className="taught"><GraduationCap size={15} />Tutorial</span>}</li>)}</ul>;
-  return <div className={cx('has', scene && 'learn')}>{list.map((x) => <div key={x.id}><Field autoFocus={x.id === last} value={x.label} label={what} placeholder={hint} onChange={(v) => say(x, { label: v })} onEnter={() => x.label && add()} />
-    {scene ? <label className="check effect" title="Does a tutorial teach it?"><input type="checkbox" checked={!!x.tutorial} onChange={(e) => say(x, { tutorial: e.target.checked }, false)} />Tutorial</label> : <Field value={x.detail} label="Detail" className="effect" onChange={(v) => say(x, { detail: v })} onEnter={() => x.label && add()} />}
+  if (read) return <ul className="has">{list.filter((x) => x.label).map((x) => <li key={x.id}><b><Told text={x.label} of={`${x.id}.label`} /></b>{x.detail && <span><Told text={x.detail} of={`${x.id}.detail`} /></span>}{x.tutorial && <span className="taught"><GraduationCap size={15} />Tutorial</span>}</li>)}</ul>;
+  return <div className={cx('has', scene && 'learn')}>{list.map((x) => <div key={x.id}><Field of={`${x.id}.label`} autoFocus={x.id === last} value={x.label} label={what} placeholder={hint} onChange={(v) => say(x, { label: v })} onEnter={() => x.label && add()} />
+    {scene ? <label className="check effect" title="Does a tutorial teach it?"><input type="checkbox" checked={!!x.tutorial} onChange={(e) => say(x, { tutorial: e.target.checked }, false)} />Tutorial</label> : <Field of={`${x.id}.detail`} value={x.detail} label="Detail" className="effect" onChange={(v) => say(x, { detail: v })} onEnter={() => x.label && add()} />}
     <IconButton icon={Trash2} size={14} label={`Remove ${x.label || 'this line'}`} onClick={() => remove('items', x.id)} /></div>)}<button type="button" className="btn quiet" onClick={add}><Plus size={16} />{list.length ? what : ask}</button></div>;
 }
 

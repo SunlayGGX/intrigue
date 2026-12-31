@@ -20,7 +20,7 @@ import { aware, keepFile, me, net, pickFiles, prefs, setPrefs, toast, touched, u
 function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNode, editor }: NodeViewProps) {
   return <NodeViewWrapper as="figure" className={cx('in-text', selected && 'selected')} data-drag-handle>
     <Pic file={a.file} kind={a.kind} text={a.text} style={a.w && a.h ? { aspectRatio: `${a.w} / ${a.h}` } : undefined} />
-    <div contentEditable={false} onKeyDown={(e) => e.stopPropagation()}><Field className="caption" value={a.text ?? ''} placeholder="Add a caption" label="Caption" onChange={(text) => updateAttributes({ text })} onEnter={() => editor.commands.focus()} /></div>
+    <div contentEditable={false} onKeyDown={(e) => e.stopPropagation()}><Field of={`${a.file}.text`} className="caption" value={a.text ?? ''} placeholder="Add a caption" label="Caption" onChange={(text) => updateAttributes({ text })} onEnter={() => editor.commands.focus()} /></div>
     <IconButton icon={Trash2} label="Remove from the text" className="float" onClick={deleteNode} />
   </NodeViewWrapper>;
 }
@@ -94,18 +94,18 @@ const Shared = Collaboration.extend({ addProseMirrorPlugins() {
 
 /** `id`: the page. `onUse`: its tools are somewhere else, for several texts; called when it is ready, and when somebody writes in it. */
 export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; onRemark: OnRemark; onPick(remark: string): void; onUse?(editor: Core, writing: boolean): void; focus: string }) {
-  const pick = useRef(onPick), soon = useRef(0), find = useNames(id), named = useRef(find); pick.current = onPick; named.current = find;
+  const pick = useRef(onPick), soon = useRef(0), find = useNames(id), all = useNames(), named = useRef(find), every = useRef(all); pick.current = onPick; named.current = find; every.current = all;
   const editor = useEditor({
     extensions: [
       ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
       Shared.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
       CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
       Placeholder.configure({ placeholder: hint ?? 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
-      names(named), proof(named),
+      names(named), proof(every),
       Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
     ],
     editorProps: {
-      attributes: { class: 'prose', 'aria-label': 'Text', spellcheck: 'true' },
+      attributes: { class: 'prose', 'aria-label': 'Text', spellcheck: 'false' },
       handleClick: (_v, _p, e) => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-remark]'); if (r) pick.current(r.dataset.remark!); return false; },
       handlePaste: (v, e) => files(v.state.selection.from, e.clipboardData), handleDrop: (v, e, _s, moved) => !moved && files(v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.selection.from, e.dataTransfer),
     },
@@ -119,5 +119,5 @@ export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id:
   useEffect(() => { if (editor && !editor.isDestroyed) markNames(editor.view); }, [editor, find]);
   useEffect(() => { if (!editor || !onUse) return; const f = () => onUse(editor, true); onUse(editor, false); editor.on('focus', f); return () => void editor.off('focus', f); }, [editor]);
   if (!editor) return null;
-  return <div className="editor"><style>{focus ? `[data-remark="${CSS.escape(focus)}"] { background: var(--thread-soft); }` : ''}</style>{!onUse && <Tools editor={editor} onRemark={onRemark} />}<EditorContent editor={editor} /></div>;
+  return <div className="editor">{!onUse && <Tools editor={editor} onRemark={onRemark} />}<EditorContent editor={editor} /></div>;
 }

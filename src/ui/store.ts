@@ -39,7 +39,7 @@ export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'syste
 export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
 export const me = (): M.Me => ({ name: prefs.value.name || 'Someone', color: prefs.value.color });
 export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0, savedAt: 0, unsaved: false, ai: { check: '', explain: '' } });
-export const about = { version: '', updated: '' };
+export const about = { version: '', updated: '', failed: '' };
 
 // ---- Data. Rows are read once and kept until they change; texts are read when somebody asks. ----
 const data = new Cell<M.Data>(M.emptyData());
@@ -221,9 +221,9 @@ aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origi
 ui.watch(() => { if (aware.getLocalState()?.page !== ui.value.page) aware.setLocalStateField('page', ui.value.page); });
 doc.on('update', (u: Uint8Array, origin: unknown) => { if (origin !== 'remote') bridge.update(u); });
 
-export async function start(word: Parameters<Bridge['on']>[0]['word']) {
+export async function start(on: Pick<Parameters<Bridge['on']>[0], 'word'>) {
   bridge.on({
-    word,
+    ...on,
     update: (u) => Y.applyUpdate(doc, new Uint8Array(u), 'remote'),
     aware: (u) => applyAwarenessUpdate(aware, new Uint8Array(u), 'remote'),
     file: (f) => arrived.dispatchEvent(new CustomEvent('file', { detail: f })),
@@ -235,7 +235,7 @@ export async function start(word: Parameters<Bridge['on']>[0]['word']) {
     },
   });
   const s = await bridge.load();
-  about.version = s.version; about.updated = s.updated; net.set(s.net); prefs.set(s.prefs);
+  about.version = s.version; about.updated = s.updated; about.failed = s.failed; net.set(s.net); prefs.set(s.prefs);
   Y.applyUpdate(doc, new Uint8Array(s.doc), 'remote'); if (s.aware) applyAwarenessUpdate(aware, new Uint8Array(s.aware), 'remote');
   iAm();
   const stories = M.storiesOf(now()), story = stories.find((x) => x.id === s.prefs.story) ?? stories[0], page = story && s.prefs.page ? rowOf(now(), s.prefs.page) : undefined;

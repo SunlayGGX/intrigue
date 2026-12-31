@@ -2,7 +2,8 @@
 import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { CircleQuestionMark } from 'lucide-react';
 import type { Json } from '../core/merge.ts';
-import type { Comment, Data } from '../core/model.ts';
+import { whysAt, type Comment, type Data } from '../core/model.ts';
+import { locate } from '../core/text.ts';
 import type { finder } from '../core/names.ts';
 import { Pic } from './bits.tsx';
 import { useNames } from './Names.tsx';
@@ -44,8 +45,19 @@ function inline(n: Json, k: number, find?: Find): ReactNode {
   }
   return <span key={k}>{out}</span>;
 }
-/** Plain words of the story, with the names in them. */
-export function Told({ text }: { text: string }) { return named(text, useNames()); }
+const Sign = ({ c, whys }: { c: Comment; whys: Whys }) => <button type="button" className="why-at" aria-expanded={whys.open(c.id)} aria-label={`Why: ${c.quote}`} title="The writers explain this" onClick={() => whys.toggle(c.id)}><CircleQuestionMark size={16} strokeWidth={2} /></button>;
+/** Plain words of the story, with the names in them. `of`: the row and the field they are from, as in “id.hook”; what the writers explain about them is then there too, at the end if the words have changed. `bare`: it is a name, so there are no others in it. `apart`: the explanations are somewhere else, see Whys. */
+export function Told({ text, of, bare, apart }: { text: string; of?: string; bare?: boolean; apart?: boolean }) {
+  const all = useNames(), whys = useWhys(), d = useData(), find = bare ? undefined : all; if (!of) return named(text, find);
+  const notes = whysAt(d, of).filter((c) => whys.of(c.id)).map((c) => ({ c, at: locate(text, c.quote ?? '', c.nth) ?? [text.length, text.length] })), cuts = [...new Set([0, ...notes.flatMap((n) => n.at), text.length])].sort((a, b) => a - b);
+  return <span data-field={of}>{cuts.slice(1).map((z, i) => <Fragment key={i}>{notes.some((n) => n.at[0] <= cuts[i] && n.at[1] >= z) ? <span className="told">{named(text.slice(cuts[i], z), find)}</span> : named(text.slice(cuts[i], z), find)}{!apart && notes.filter((n) => n.at[1] === z).map((n) => <Sign key={n.c.id} c={n.c} whys={whys} />)}</Fragment>)}
+    {!apart && notes.map(({ c }) => whys.open(c.id) && <span key={c.id} role="note" className="why-note"><Told text={c.text} /></span>)}</span>;
+}
+/** The explanations of words that are on buttons or on tags, next to them. */
+export function Explained({ of }: { of: string[] }) {
+  const d = useData(), whys = useWhys(), l = of.flatMap((x) => whysAt(d, x)).filter((c) => whys.of(c.id)); if (!l.length) return null;
+  return <div className="explained-by">{l.map((c) => <Fragment key={c.id}><Sign c={c} whys={whys} />{whys.open(c.id) && <aside className="why-note"><b>{c.quote}</b><p><Told text={c.text} /></p></aside>}</Fragment>)}</div>;
+}
 export const whenLabel = (d: Data, ids: string[]) => { const l = ids.map((id) => d.options.get(id)).filter((o) => o && !o.gone).map((o) => o!.label || 'an answer'); return l.length ? `If: ${l.join(' or ')}` : 'Always'; };
 
 function block(n: Json, k: number, w: With): ReactNode {
@@ -54,7 +66,7 @@ function block(n: Json, k: number, w: With): ReactNode {
 }
 function plain(n: Json, k: number, w: With, own: string[]): ReactNode {
   const { d, find, whys } = w, all = n.content ?? [], a = n.attrs ?? {}, kids = () => all.map((c, i) => block(c, i, w)), ends = new Map(own.map((id) => [id, all.findLastIndex((c) => remarks(c).includes(id))]));
-  const text = () => all.map((c, i) => { const t = inline(c, i, find), here = own.filter((id) => ends.get(id) === i), told = whys && remarks(c).some((id) => whys.of(id)); return told ? <span key={i} className="told">{t}{here.map((id) => <button key={id} type="button" className="why-at" aria-expanded={whys.open(id)} aria-label={`Why: ${whys.of(id)!.quote}`} title="The writers explain this" onClick={() => whys.toggle(id)}><CircleQuestionMark size={16} strokeWidth={2} /></button>)}</span> : t; });
+  const text = () => all.map((c, i) => { const t = inline(c, i, find), here = own.filter((id) => ends.get(id) === i), told = whys && remarks(c).some((id) => whys.of(id)); return told ? <span key={i} className="told">{t}{here.map((id) => <Sign key={id} c={whys.of(id)!} whys={whys} />)}</span> : t; });
   switch (n.type) {
     case 'heading': { const H = `h${Math.min(4, Number(a.level ?? 1) + 1)}` as 'h2'; return <H key={k} style={style(a)}>{text()}</H>; }
     case 'paragraph': return <p key={k} style={style(a)}>{n.content ? text() : <br />}</p>;
@@ -64,7 +76,7 @@ function plain(n: Json, k: number, w: With, own: string[]): ReactNode {
     case 'orderedList': return <ol key={k} start={Number(a.start ?? 1)}>{kids()}</ol>;
     case 'listItem': return <li key={k}>{kids()}</li>;
     case 'horizontalRule': return <hr key={k} />;
-    case 'picture': return <figure key={k}><Pic file={String(a.file)} kind={String(a.kind)} text={String(a.text ?? '')} />{a.text ? <figcaption>{String(a.text)}</figcaption> : null}</figure>;
+    case 'picture': return <figure key={k}><Pic file={String(a.file)} kind={String(a.kind)} text={String(a.text ?? '')} />{a.text ? <figcaption><Told text={String(a.text)} of={`${a.file}.text`} /></figcaption> : null}</figure>;
     case 'variant': return <section key={k} className="variant"><span className="when">{whenLabel(d, (a.when as string[]) ?? [])}</span>{kids()}</section>;
     default: return null;
   }

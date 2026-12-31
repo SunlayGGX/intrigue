@@ -19,6 +19,7 @@ import { Engine } from './engine.ts';
 import { Link } from './link.ts';
 import { Media, isMedia, kindOf, typeOf } from './media.ts';
 import { Host } from './server.ts';
+import { learn, like, misspelled } from './spelling.ts';
 import { download, installerArgs, newer, type Offer } from './update.ts';
 
 dns.setDefaultResultOrder('ipv4first'); // a computer name often gives an IPv6 link-local address first, which Node cannot use
@@ -26,7 +27,7 @@ if (process.env.INTRIGUE_HOME) app.setPath('userData', path.resolve(process.env.
 app.setAppUserModelId('app.intrigue.desktop');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number; use?: Record<Duty, string> }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean }
+interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number; use?: Record<Duty, string> }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean; /** The version that is being installed. */ coming?: string }
 const home = app.getPath('userData'), settingsFile = path.join(home, 'settings.json'), dist = path.join(__dirname, '..', 'dist'), icon = path.join(__dirname, 'icon.ico');
 const saved = readSafe(settingsFile, (b) => JSON.parse(b.toString()) as Partial<Settings>) ?? {};
 const settings: Settings = { ...saved, prefs: { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], theme: 'system', seen: {}, ...saved.prefs }, server: { port: 4790, adapter: '', every: 5, ...saved.server } };
@@ -131,6 +132,8 @@ async function serve(req: Request): Promise<Response> {
 
 // ---- Window ----
 function show() { if (!win) return openWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+/** Windows opens a program behind the others when they were in use: after an update it has to be seen. */
+function front() { if (!win || process.argv.includes('--hidden')) return; win.setAlwaysOnTop(true); show(); win.setAlwaysOnTop(false); }
 function openWindow() {
   const b = settings.bounds, area = b && screen.getDisplayMatching(b).workArea, seen = b && area && b.x < area.x + area.width - 80 && b.x + b.width > area.x + 80 && b.y >= area.y - 10 && b.y < area.y + area.height - 80;
   win = new BrowserWindow({
@@ -144,8 +147,9 @@ function openWindow() {
   win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) win?.reload(); });
   win.webContents.on('context-menu', (_e, p) => {
     const wc = win!.webContents, at = pointed, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
+    if (at?.typo) items.push(...like(at.typo).map((s) => ({ label: s, click: act({ spell: s }) })), { label: `Add “${at.typo}” to the dictionary`, click: () => { learn(at.typo!); wc.send('word', 'learn'); } }, { type: 'separator' });
     if (at?.fix !== undefined) items.unshift({ label: at.fix ? `Change to “${at.fix}”` : `Remove “${at.text}”`, click: act('fix') }, { type: 'separator' });
-    if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+    if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => learn(p.misspelledWord) }, { type: 'separator' });
     if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Paste without format', role: 'pasteAndMatchStyle', enabled: p.editFlags.canPaste }); else if (p.selectionText.trim()) items.push({ role: 'copy' });
     if (at) items.push({ type: 'separator' }, ...(at.word ? [{ label: 'Definition', click: act('define') }] : []), { label: 'What does it mean?', click: act('explain') }, ...(at.word ? [{ label: 'Add definition…', click: act('add') }] : []), ...(at.inText ? [{ label: 'Add explanatory side note…', click: act('why') }] : []));
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win! });
@@ -192,9 +196,11 @@ else {
 // ---- What the window asks ----
 ipcMain.handle('load', (): Start => {
   const version = app.getVersion(), updated = settings.version && newer(version, settings.version) ? version : '';
+  const failed = !updated && settings.coming && newer(settings.coming, version) ? settings.coming : ''; delete settings.coming;
   settings.version = version; keep();
+  if (updated || failed) front();
   const here = host ? [...host.aware.getStates().keys()] : [];
-  return { doc: Y.encodeStateAsUpdate(doc), aware: here.length ? encodeAwarenessUpdate(host!.aware, here) : null, prefs: settings.prefs, version, updated, net: netNow() };
+  return { doc: Y.encodeStateAsUpdate(doc), aware: here.length ? encodeAwarenessUpdate(host!.aware, here) : null, prefs: settings.prefs, version, updated, failed, net: netNow() };
 });
 ipcMain.on('update', (_e, u: Uint8Array) => Y.applyUpdate(doc, new Uint8Array(u), 'window'));
 let mineId = 0;
@@ -238,6 +244,7 @@ ipcMain.handle('assistant', async (_e, p: Parameters<Bridge['assistant']>[0]) =>
   if (p.get) void engine.download(p.get).then(keep);
   keep();
 });
+ipcMain.handle('misspelled', (_e, words: string[]) => misspelled(words));
 /** Only this word goes out, to Wiktionary, and only when somebody asks for its definition. */
 ipcMain.handle('look-up', async (_e, word: string, french: boolean) => {
   if (settings.prefs.noLookup) return null;
@@ -277,10 +284,11 @@ ipcMain.handle('install-update', async () => {
   save();
   const file = path.join(app.getPath('temp'), `Intrigue-${offer.version}-setup.exe`);
   await download((u) => net.fetch(u), offer, file, (share) => tell('progress', share));
+  settings.coming = offer.version; keep();
   await new Promise((_ok, fail) => {
     const p = spawn(file, installerArgs, { detached: true, stdio: 'ignore' });
     p.on('error', (x) => fail(new Error(`The installer did not start: ${x.message}`)));
-    p.on('exit', () => fail(new Error('The update was not installed. Nothing changed.')));
+    p.on('exit', () => { delete settings.coming; keep(); fail(new Error('The update was not installed. Nothing changed.')); });
     p.unref();
   });
 });

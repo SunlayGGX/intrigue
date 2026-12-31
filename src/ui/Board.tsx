@@ -15,10 +15,10 @@ const put = (id: string, p: Partial<Pin>) => act(() => patch(doc, 'pins', id, p)
 
 const PinCard = memo(function PinCard({ data: { pin: p }, selected }: NodeProps<PinNode>) {
   const flow = useReactFlow();
-  return <div className={cx('pin', p.kind, selected && 'selected')} data-job={p.job}>
+  return <div data-page={p.on} className={cx('pin', p.kind, selected && 'selected')} data-job={p.job}>
     <NodeResizer isVisible={selected} minWidth={120} maxWidth={2400} keepAspectRatio={p.kind !== 'note'} onResizeEnd={(_e, r) => put(p.id, { x: r.x, y: r.y, size: Math.round(r.width) })} />
-    {p.kind === 'note' ? <Field lines className="nodrag nowheel" autoFocus={!p.text} value={p.text} label="Note" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} />
-      : <><Pic file={p.file!} kind={p.kind} text={p.text} play={p.kind === 'video' && !selected} style={{ aspectRatio: ratio(p) }} />{(selected || p.text) && <Field className="caption nodrag" value={p.text} label="Caption" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} />}</>}
+    {p.kind === 'note' ? <Field of={`${p.id}.text`} lines className="nodrag nowheel" autoFocus={!p.text} value={p.text} label="Note" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} />
+      : <><Pic file={p.file!} kind={p.kind} text={p.text} play={p.kind === 'video' && !selected} style={{ aspectRatio: ratio(p) }} />{(selected || p.text) && <Field of={`${p.id}.text`} className="caption nodrag" value={p.text} label="Caption" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} />}</>}
     {selected && <div className="float nodrag"><JobPick value={p.job} onChange={(j) => setJob(p, j)} />{p.kind !== 'note' && <IconButton icon={MessageSquare} size={15} label="Comment" onClick={() => { go({ panel: '' }); comment({ on: p.on, id: newId(), quote: '', pin: p.id }); }} />}<IconButton icon={Maximize} size={15} label="Look closer" onClick={() => void flow.fitView({ nodes: [{ id: p.id }], duration: 250, padding: 0.1, maxZoom: 3 })} /><IconButton icon={Trash2} size={15} label="Remove" onClick={() => { remove('pins', p.id); removed(p.kind === 'note' ? 'Note' : 'Picture'); }} /></div>}
   </div>;
 });

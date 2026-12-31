@@ -4,41 +4,44 @@ import { BookA, MessageCircleQuestion } from 'lucide-react';
 import { languageOf } from '../core/assistant.ts';
 import type { WordAction } from '../core/bridge.ts';
 import { readBody, writeBody } from '../core/merge.ts';
-import { insert, newId, patch } from '../core/model.ts';
+import { insert, newId, patch, type Comment } from '../core/model.ts';
 import { called, finder } from '../core/names.ts';
 import { schema } from '../core/schema.ts';
-import { anchor, type Place } from '../core/text.ts';
+import { anchor, nthOf, type Place } from '../core/text.ts';
 import { Item, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { Glance, OpenIt } from './Cast.tsx';
 import { explain } from './Chats.tsx';
-import { correct } from './Proof.tsx';
+import { correct, learn } from './Proof.tsx';
 import { Cell, act, addSheet, bodyFor, bridge, doc, go, me, net, now, prefs, rowOf, stamp, toast, ui, useCell, useData, useUi } from './store.ts';
 
 export type Box = { left: number; top: number; width: number; height: number };
 /** Where somebody right-clicked: a word, or the selected words. */
-export interface Spot { text: string; /** Short enough for a dictionary. */ word: boolean; /** The passage around it. */ line: string; page: string; /** The page, or the part of it, whose text this is. */ body: string; box: Box; mistake?: HTMLElement; /** In the text of a page. */ from?: Place; to?: Place }
+export interface Spot { text: string; /** Short enough for a dictionary. */ word: boolean; /** The passage around it. */ line: string; page: string; /** The page, or the part of it, whose text this is. */ body: string; box: Box; mistake?: HTMLElement; typo?: HTMLElement; /** In the text of a page. */ from?: Place; to?: Place; /** In a line of the story: which one, and which time that the words come there. */ field?: { of: string; nth: number } }
 
-const TEXT = '.prose, .field, .say-it h1, .say-it p, .say-it dd, .lobby h1, .lobby p, .papers p, .sheet p, .sheet dd, .glance p, .say p, .talk blockquote, .peek p, .answers b, .why-note, .reply';
+const TEXT = '[data-field], .prose, .field, .say-it h1, .say-it p, .say-it dd, .lobby h1, .lobby p, .papers p, .sheet p, .sheet dd, .glance p, .say p, .talk blockquote, .peek p, .answers b, .why-note, .reply';
 const WORD = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu, BEFORE = /^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu)['’](?=\p{L}{2})/iu;
 /** The word at a place in a text, without “l’” in front or “’s” behind. */
 function wordAt(s: string, at: number): [number, number] | null {
-  for (const m of s.matchAll(WORD)) {
-    if (at < m.index || at > m.index + m[0].length) continue;
+  // Next to a word is close enough: after the last one there is a full stop.
+  const away = (m: RegExpExecArray) => Math.max(m.index - at, at - m.index - m[0].length, 0), m = [...s.matchAll(WORD)].sort((a, b) => away(a) - away(b))[0];
+  if (m && away(m) <= 3) {
     const from = m.index + (BEFORE.exec(m[0])?.[0].length ?? 0), to = m.index + m[0].length - (/\p{L}['’]s$/u.test(m[0]) ? 2 : 0);
     return to > from ? [from, to] : null;
   }
   return null;
 }
-const letters = (e: Element) => { const l: Text[] = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) if (!n.parentElement!.closest('.caret, .why-at, .when, figcaption')) l.push(n as Text); return l; };
+const letters = (e: Element) => { const l: Text[] = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const x = n.parentElement!.closest('.caret, .why-at, .why-note, .when, figcaption'); if (!x || x.contains(e)) l.push(n as Text); } return l; };
 const words = (e: Element) => letters(e).map((n) => n.data).join('');
 const blockOf = (n: Node) => { let e = n.parentElement!; while (e.parentElement && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
 const place = (n: Text, at: number): Place => { const b = blockOf(n), l = letters(b), block = words(b); return { block, at: l.slice(0, l.indexOf(n)).reduce((k, x) => k + x.length, at), nth: [...(b.closest('.prose') ?? b).querySelectorAll('p, h1, h2, h3, h4')].filter((x) => words(x) === block).indexOf(b) }; };
 
 function spotAt(e: MouseEvent): Spot | null {
   const el = e.target as HTMLElement; if (!el.closest?.(TEXT)) return null;
+  const typo = el.closest<HTMLElement>('.typo') ?? undefined, line = el.closest<HTMLElement>('[data-field]');
   const page = el.closest<HTMLElement>('[data-page]')?.dataset.page || ui.value.page || ui.value.story, mistake = el.closest<HTMLElement>('.mistake') ?? undefined, body = el.closest<HTMLElement>('[data-body]')?.dataset.body ?? page;
-  const make = (text: string, line: string, box: Box): Spot | null => (text.trim() ? { text: text.trim().slice(0, 2000), word: text.trim().length <= 60 && !/[.!?\n]/.test(text.trim()) && text.trim().split(/\s+/).length <= 4, line: line.slice(0, 4000), page, body, box, mistake } : null);
+  const make = (text: string, line: string, box: Box): Spot | null => (text.trim() ? { text: text.trim().slice(0, 2000), word: text.trim().length <= 60 && !/[.!?\n]/.test(text.trim()) && text.trim().split(/\s+/).length <= 4, line: line.slice(0, 4000), page, body, box, mistake, typo } : null);
+  if (el instanceof HTMLInputElement) { const w = el.closest('.speech') && wordAt(el.value, el.selectionStart ?? 0); return w ? make(el.value.slice(...w), el.value, el.getBoundingClientRect()) : null; } // who speaks
   const sel = getSelection(), inside = (r: DOMRect) => e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2;
   let range = sel?.rangeCount && !sel.isCollapsed && [...sel.getRangeAt(0).getClientRects()].some(inside) ? sel.getRangeAt(0) : null;
   if (!range) {
@@ -51,7 +54,8 @@ function spotAt(e: MouseEvent): Spot | null {
   const root = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement!, part = letters(root).filter((t) => range!.intersectsNode(t)).map((t) => ({ t, a: t === range!.startContainer ? range!.startOffset : 0, z: t === range!.endContainer ? range!.endOffset : t.length })).filter((x) => x.z > x.a);
   if (!part.length) return null;
   const from = place(part[0].t, part[0].a), last = part.at(-1)!, to = place(last.t, last.z), rects = [...range.getClientRects()], spot = make(sel && !sel.isCollapsed && sel.rangeCount && range === sel.getRangeAt(0) ? sel.toString() : part.map((x) => x.t.data.slice(x.a, x.z)).join(''), [...new Set(part.map((x) => blockOf(x.t)))].map(words).join('\n'), rects.find(inside) ?? range.getBoundingClientRect());
-  return spot && (!el.closest('.field') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
+  if (spot && line?.contains(root) && !el.closest('.why-note')) { const all = letters(line), i = all.indexOf(part[0].t); return { ...spot, field: { of: line.dataset.field!, nth: nthOf(all.map((n) => n.data).join(''), spot.text, all.slice(0, i).map((n) => n.data).join('') + part[0].t.data.slice(0, part[0].a)) } }; }
+  return spot && (!line && !el.closest('.field, .why-note, .speech > b') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
 }
 
 let spot: Spot | null = null;
@@ -59,9 +63,9 @@ type What = 'define' | 'add' | 'why';
 const card = new Cell<{ what: What; s: Spot } | null>(null);
 export function onWord(a: WordAction) {
   const s = spot; if (!s) return;
-  if (a === 'fix') { if (s.mistake) correct(s.mistake); } else if (a === 'explain') explain(s); else card.set({ what: a, s });
+  if (typeof a === 'object') { if (s.typo) correct(s.typo, a.spell); } else if (a === 'learn') { if (s.typo) learn(s.typo.dataset.word!); } else if (a === 'fix') { if (s.mistake) correct(s.mistake); } else if (a === 'explain') explain(s); else card.set({ what: a, s });
 }
-document.addEventListener('contextmenu', (e) => { if (e.defaultPrevented) return; spot = spotAt(e); bridge.point(spot && { text: spot.text, word: spot.word, fix: spot.mistake?.dataset.fix, inText: !!spot.from }); });
+document.addEventListener('contextmenu', (e) => { if (e.defaultPrevented) return; spot = spotAt(e); bridge.point(spot && { text: spot.text, word: spot.word, fix: spot.mistake?.dataset.fix, typo: spot.typo?.dataset.word, inText: !!(spot.from || spot.field) }); });
 
 /** A card at some words, over the page. `stay`: somebody writes in it, so only its buttons and Escape close it. */
 export function Float({ box, label, onClose, stay, className, children }: { box: Box; label: string; onClose(): void; stay?: boolean; className?: string; children: ReactNode }) {
@@ -145,9 +149,11 @@ function AddDefinition({ s, close }: { s: Spot; close(): void }) {
 }
 /** Ties an explanation to the words, for whoever wants to know more. The story itself does not change. */
 function explainWords(s: Spot, text: string): boolean {
-  const f = bodyFor(s.body), id = newId(), next = f && s.from && s.to ? anchor(readBody(f), id, s.from, s.to) : null, { name: by, color } = me();
+  const say = (more: Partial<Comment>) => insert(doc, 'comments', { why: true, story: rowOf(now(), s.page)!.story, on: s.page, by: me().name, color: me().color, at: Date.now(), text, ...more });
+  if (s.field) { act(() => say({ field: s.field!.of, nth: s.field!.nth || undefined, quote: s.text })); return true; }
+  const f = bodyFor(s.body), id = newId(), next = f && s.from && s.to ? anchor(readBody(f), id, s.from, s.to) : null;
   if (!next) { toast('These words are not in the text any more.', true); return false; }
-  act(() => { writeBody(schema, f!, next); insert(doc, 'comments', { id, why: true, story: rowOf(now(), s.page)!.story, on: s.page, by, color, at: Date.now(), text, quote: s.text.slice(0, 300) }); });
+  act(() => { writeBody(schema, f!, next); say({ id, quote: s.text.slice(0, 300) }); });
   return true;
 }
 function AddWhy({ s, close }: { s: Spot; close(): void }) {

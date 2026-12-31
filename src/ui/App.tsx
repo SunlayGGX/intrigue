@@ -22,7 +22,7 @@ const own = (t: EventTarget | null) => { return !!(t as HTMLElement).closest?.('
 export function App() {
   const d = useData(), u = useUi(), here = useCell(people), h = useCell(history), notes = useCell(toasts), p = useCell(prefs), dim = useCell(night) > 0, stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
   useEffect(() => { if (!story && stories.length) go({ story: stories[0].id, page: '' }); }, [story, stories.length]);
-  useEffect(() => { if (about.updated) toast(`Updated to Intrigue ${about.updated}.`); }, []);
+  useEffect(() => { if (about.updated) toast(`Updated to Intrigue ${about.updated}.`); else if (about.failed) toast(`Intrigue ${about.failed} was not installed. Try again, or download it from the web site.`, true); }, []);
   // The window buttons take the colors of the bar under them.
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = m.matches; bridge.frame(dim || (u.panel === 'read' && !u.beside) ? '#00000000' : dark ? '#17161b' : '#f3f3f5', dim || dark ? '#eceaf1' : '#1d1b22'); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [u.panel, u.beside, p.theme, dim]);
   useEffect(() => {

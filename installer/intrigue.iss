@@ -46,6 +46,8 @@ MinVersion=10.0.17763
 ; Electron does not answer the Restart Manager; PrepareToInstall closes the app instead.
 CloseApplications=no
 RestartApplications=no
+; %TEMP%\Setup Log *.txt tells what an update did.
+SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -121,6 +123,7 @@ Type: files; Name: "{app}\setup.txt"
 var
   RolePage: TInputOptionWizardPage;
   DataPage: TInputDirWizardPage;
+  Closed: Boolean;
 
 function Switch(const Name: String): Boolean;
 var
@@ -245,10 +248,46 @@ begin
   Result := Gone(30);
 end;
 
+// Can the files of the app be replaced? A program that has just quit, or a virus scanner, can hold them for a moment.
+function Free(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := not FileExists(Name);
+  for I := 1 to 60 do begin
+    if Result then Exit;
+    try
+      TFileStream.Create(Name, fmOpenReadWrite or fmShareExclusive).Free;
+      Result := True;
+    except
+    end;
+    if not Result then Sleep(500);
+  end;
+end;
+
+// Everything that can stop an update is found here, while the old version is still whole.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not AppClosed(ExpandConstant('{app}\{#AppExe}'), True) then Result := CustomMessage('StillOpen');
+  Closed := Running;
+  if not AppClosed(ExpandConstant('{app}\{#AppExe}'), True) or not Free(ExpandConstant('{app}\{#AppExe}')) or not Free(ExpandConstant('{app}\resources\app.asar')) then Result := CustomMessage('StillOpen');
+end;
+
+// An update always brings the app back: the new version, or the old one if it could not be installed. [Run] starts it, but Windows can refuse that or the app can quit at once, and nobody would be told.
+procedure DeinitializeSetup;
+var
+  Exe: String;
+  I, Code: Integer;
+begin
+  if not Relaunch or not Closed then Exit;
+  Exe := ExpandConstant('{app}\{#AppExe}');
+  for I := 1 to 3 do begin
+    Sleep(2500);
+    if Running then Exit;
+    Log('Intrigue is not running: starting it through the desktop.');
+    Exec(ExpandConstant('{win}\explorer.exe'), '"' + Exe + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+    Sleep(5000);
+  end;
 end;
 
 // The database of a server always stays. The copy of a client goes only if the user says so.

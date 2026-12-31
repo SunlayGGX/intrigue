@@ -23,8 +23,8 @@ export interface Prefs {
 /** The models of the server, for its settings. */
 export interface Assistant { use: Record<Duty, string>; here: string[]; coming: { id: string; share: number } | null; problem: string; /** Memory of this computer, in GB. */ memory: number }
 /** Where somebody right-clicked: what the menu offers there. */
-export interface Point { /** The word, or the selected words. */ text: string; /** Short enough for a dictionary. */ word: boolean; /** A correction of the checker. */ fix?: string; /** In the text of a page, where the writers can explain it. */ inText?: boolean }
-export type WordAction = 'define' | 'explain' | 'add' | 'why' | 'fix';
+export interface Point { /** The word, or the selected words. */ text: string; /** Short enough for a dictionary. */ word: boolean; /** A correction of the checker. */ fix?: string; /** This word is not in the dictionary. */ typo?: string; /** Words of the story, which the writers can explain. */ inText?: boolean }
+export type WordAction = 'define' | 'explain' | 'add' | 'why' | 'fix' | 'learn' | { spell: string };
 export interface Net {
   role: 'server' | 'client'; state: 'none' | 'connecting' | 'online' | 'offline'; problem: string; files: number;
   /** The database on this computer: when it was last written, and whether something changed since. */ savedAt: number; unsaved: boolean;
@@ -32,7 +32,7 @@ export interface Net {
   server?: { assistant: Assistant; port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; people: number; atLogin: boolean };
   link?: { host: string; port: number; joined: boolean; /** When the server last had everything from here, and when it last wrote its database. */ syncedAt: number; savedAt: number };
 }
-export interface Start { doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; net: Net }
+export interface Start { doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; /** An update that did not go in. */ failed: string; net: Net }
 export interface Bridge {
   load(): Promise<Start>;
   update(u: Uint8Array): void; aware(u: Uint8Array): void; prefs(p: Partial<Prefs>): void;
@@ -47,6 +47,8 @@ export interface Bridge {
   assistant(p: { use?: Partial<Record<Duty, string>>; get?: string; cancel?: boolean; remove?: string }): Promise<void>;
   /** Looks one word up in Wiktionary: the page as it comes, or null if there is none. */
   lookUp(word: string, french: boolean): Promise<string | null>;
+  /** Those of these words that no dictionary has. */
+  misspelled(words: string[]): Promise<string[]>;
   /** Before the menu of the right button opens. */
   point(p: Point | null): void;
   newKey(): Promise<void>; openFolder(): Promise<void>;

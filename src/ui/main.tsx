@@ -19,4 +19,4 @@ import { start } from './store.ts';
 
 window.addEventListener('dragover', (e) => e.preventDefault()); // a file dropped beside a target must not replace the app
 window.addEventListener('drop', (e) => e.preventDefault());
-void start(onWord).then(() => createRoot(document.getElementById('root')!).render(<App />));
+void start({ word: onWord }).then(() => createRoot(document.getElementById('root')!).render(<App />));

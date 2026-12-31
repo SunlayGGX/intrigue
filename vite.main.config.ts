@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   publicDir: false,
-  resolve: { conditions: ['node'] },
+  resolve: { conditions: ['node'], alias: { 'hunspell-asm': 'hunspell-asm/dist/cjs/index.js', 'emscripten-wasm-loader': 'emscripten-wasm-loader/dist/cjs/index.js' } }, // their other builds cannot be bundled
   build: {
     outDir: 'dist-main', target: 'node24', minify: false, ssr: true,
     rollupOptions: {

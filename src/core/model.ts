@@ -39,7 +39,7 @@ export interface Scene extends Page {
 export interface Sheet extends Page { kind: 'character' | 'location' | 'term' | 'note'; tint: number; /** Of a location: town, dungeon, safe area… */ tags?: string[]; /** Of a character: pseudonyms, nicknames, false names. Of a word: its other forms. */ aka?: string[]; /** Of a character: “Keeper of the line”… */ titles?: string[]; /** Something that only this character would say. */ quote?: string }
 /** One subject of a character: looks, voice, habits… It has its own text, and the characters without it do not show it. */
 export interface Part extends Row { on: string; title: string; ord: number; at?: number; by?: string }
-/** A short line on a page: something to find in a location, such as a save point, or something that the player learns in a scene. */
+/** A short line on a page: something to find in a location, such as a save point, something that the player learns in a scene, or what is known of a character, such as their age. */
 export interface ListItem extends Row { on: string; label: string; detail: string; ord: number; /** What the player learns comes with a tutorial. */ tutorial?: boolean }
 export interface Option extends Row { scene: string; label: string; effect: string; ord: number }
 export interface Pole extends Row { name: string; at: number; help: string }
@@ -51,7 +51,7 @@ export interface Pin extends Row {
   x?: number; y?: number; size?: number;
 }
 /** What people say about a page. With `why`: not a remark but an explanation by the writers, of what is behind these words. */
-export interface Comment extends Row { why?: boolean; on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
+export interface Comment extends Row { why?: boolean; /** The words are not in the text of the page but in one of its lines: the row and the field, as in “id.hook”. `nth`: which time that they come there. */ field?: string; nth?: number; on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
 export interface Conflict extends Row { table: Table; row: string; field: string; mine: unknown; theirs: unknown; by: string; at: number }
 export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; parts: Part; items: ListItem; pins: Pin; comments: Comment; conflicts: Conflict }
 export type Data = { [T in Table]: Map<string, Rows[T]> };
@@ -132,6 +132,13 @@ export const wordsOf = (d: Data, id: string, text: (id: string) => string) => [t
 export const itemsOf = (d: Data, on: string) => list(d.items, (f) => f.on === on).sort(byOrd);
 export const pinsOf = (d: Data, on: string) => list(d.pins, (p) => p.on === on).sort(byOrd);
 export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on && !c.why).sort((a, b) => a.at - b.at);
+const NO_WHYS: Comment[] = [], inFields = new WeakMap<Data['comments'], Map<string, Comment[]>>();
+/** The explanations of the words of one line. */
+export function whysAt(d: Data, field: string): Comment[] {
+  let m = inFields.get(d.comments);
+  if (!m) { inFields.set(d.comments, m = new Map()); for (const c of list(d.comments, (x) => !!x.why && !!x.field).sort((a, b) => a.at - b.at)) m.set(c.field!, [...(m.get(c.field!) ?? []), c]); }
+  return m.get(field) ?? NO_WHYS;
+}
 /** The explanatory side notes on the words of a page. */
 export const whysOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on && !!c.why).sort((a, b) => a.at - b.at);
 export const conflictsOf = (d: Data, story: string) => list(d.conflicts, (c) => c.story === story);

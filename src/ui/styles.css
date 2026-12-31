@@ -86,7 +86,8 @@ button.tag:hover, .tag.on { color: var(--ink); background: light-dark(#e3e1ea, #
 .link-form { display: flex; gap: 6px; width: 320px; padding: 4px; }
 
 .field { display: block; width: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text; }
-.field[data-hint]::before { content: attr(data-hint); float: left; height: 0; color: var(--faint); pointer-events: none; }
+.field[data-hint] { display: flow-root; } /* as high as its hint, which can take two lines */
+.field[data-hint]::before { content: attr(data-hint); float: left; width: 100%; margin-right: -100%; color: var(--faint); pointer-events: none; }
 .field:focus-visible { outline: none; }
 
 .pic { display: block; width: 100%; object-fit: cover; background: var(--raise); }
@@ -227,6 +228,12 @@ p.quote::before { content: '“'; } p.quote::after { content: '”'; }
 .write .field { min-height: 62px; max-height: 200px; overflow: auto; }
 .write blockquote { max-height: 66px; overflow: auto; }
 .write .line { flex-wrap: wrap; }
+.traits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.trait { position: relative; max-width: 100%; min-width: 58px; padding: 4px 11px 5px; border-radius: 8px; background: var(--raise); font-size: 14.5px; line-height: 1.35; }
+.trait > small, .trait > .label { display: block; font-size: 11.5px; line-height: 1.4; color: var(--soft); }
+.trait .field { min-width: 34px; }
+.trait .icon { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; }
+.trait:has(.icon) { padding-right: 26px; }
 .has { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .has > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 28px; gap: 10px; align-items: center; min-height: 32px; padding-left: 10px; border-radius: 8px; background: var(--raise); }
 .has > div .field:first-child, .has b { font-weight: 550; }
@@ -370,7 +377,7 @@ svg.bead.end { color: var(--ink); }
 .heat button.on { background: var(--thread); }
 .heat span { margin-left: 8px; color: var(--soft); font-size: 13px; line-height: 1; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.tags input { flex: 1; min-width: 120px; height: 26px; border: 0; background: none; padding: 0 4px; }
+.tags input { order: 1; flex: 1; min-width: 120px; height: 26px; border: 0; background: none; padding: 0 4px; }
 .tints { display: flex; gap: 7px; }
 .tints button { width: 30px; height: 30px; border-radius: 8px; background: var(--paper); color: var(--tone); display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--tone); }
 .about > footer { display: flex; align-items: center; justify-content: space-between; color: var(--faint); border-top: 1px solid var(--line); padding-top: 10px; }
@@ -466,6 +473,8 @@ svg.bead.end { color: var(--ink); }
 .named:hover { background: color-mix(in srgb, currentColor, transparent 91%); text-decoration: underline solid 1px color-mix(in srgb, currentColor, transparent 40%); }
 .prose a .named { all: unset; }
 /* What the checker found. Its color says which kind; the red of Chromium stays for what only the dictionary knows. */
+.typo { text-decoration: underline wavy 1px #e5484d; text-underline-offset: 0.22em; text-decoration-skip-ink: none; }
+.explained { border-bottom: 2px dotted var(--wait); cursor: pointer; }
 .mistake { cursor: pointer; text-decoration: underline wavy 1.5px var(--wait); text-underline-offset: 0.2em; text-decoration-skip-ink: none; border-radius: 4px; }
 .mistake.spelling { text-decoration-color: var(--thread); }
 .mistake:hover { background: color-mix(in srgb, var(--wait), transparent 85%); }
@@ -478,7 +487,11 @@ svg.bead.end { color: var(--ink); }
 .why-at { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; margin: 0 -1px 0 1px; vertical-align: 0.12em; border-radius: 50%; color: var(--wait); }
 .why-at:hover, .why-at[aria-expanded='true'] { background: color-mix(in srgb, var(--wait), transparent 80%); }
 .why-note { margin-top: 0.6em; padding: 10px 16px 11px; border-left: 3px solid var(--wait); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--wait), transparent 90%); font: 0.8em/1.5 var(--ui); }
-.why-note p { white-space: pre-wrap; }
+.why-note p, span.why-note { white-space: pre-wrap; }
+span.why-note { display: block; max-width: 60ch; letter-spacing: normal; text-align: left; text-wrap: wrap; font: 15px/1.5 var(--ui); }
+.explained-by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.explained-by:has(.why-note) { flex-basis: 100%; }
+.explained-by .why-note { flex-basis: 100%; margin: 2px 0 6px; font-size: 14px; }
 .prose figure .pic { border-radius: 12px; height: auto; }
 .prose figcaption, .caption { font: 13px/1.4 var(--ui); color: var(--soft); margin-top: 6px; }
 .prose .is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
