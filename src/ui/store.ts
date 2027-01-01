@@ -228,6 +228,8 @@ export const markSeen = (...ids: string[]) => { const p = prefs.value, fresh = i
 export const toasts = new Cell<{ id: number; text: string; bad?: boolean; undo?: boolean }[]>([]);
 export function toast(text: string, bad = false, undoable = false) { const id = Math.random(); toasts.set([...toasts.value.slice(-2), { id, text, bad, undo: undoable }]); setTimeout(() => toasts.set(toasts.value.filter((t) => t.id !== id)), bad ? 9000 : 5000); }
 
+/** Is there a model to ask? If not, says what to do about it. */
+export function hasModel(): boolean { if (net.value.ai.explain) return true; toast(net.value.role === 'server' ? 'No model to ask yet. Download one in Settings, under “Writing assistant”.' : net.value.state === 'online' ? 'The server has no model to ask yet. Its owner can download one in its settings.' : 'The model is on the server, and the server is not connected.', true); return false; }
 export const saveNow = () => bridge.saveNow().then((where) => toast(net.value.role === 'server' ? 'Saved.' : where === 'server' ? 'The server saved your work.' : net.value.link?.joined ? 'Saved on this computer. The server gets it as soon as it is connected.' : 'Saved on this computer.'), (e: Error) => toast(e.message, true));
 
 // ---- The other computers ----

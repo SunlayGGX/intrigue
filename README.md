@@ -17,14 +17,15 @@ Plan the story of a game as a map of chapters, scenes, choices and pictures, tog
 | **Second window** | For two screens, off until you turn it on in the settings: a click on a name shows it in a window of its own, to read, while your scene stays open. |
 | **Names in the text** | Names, last names and pseudonyms of characters, and names of locations, are found wherever you write: texts, one-line fields, notes and comments. A faint line marks them, a click shows who or what it is, and they are never typos. |
 | **Typos** | A red line under every word that is in no English or French dictionary, wherever you write. The dictionaries come with the app: no server and no internet needed. Right-click for the right word, or to add yours. |
-| **Glossary** | Right-click a word, *Add definition*: its meaning in this story, its other forms, and text or pictures if you want. It is then found in every text, and comes before the dictionary. |
+| **Glossary** | Right-click a word, *Add definition*: its meaning in this story, its other forms, and text or pictures if you want. It is then found in every text, and comes before the dictionary. The list goes from A to Z, under its letters. |
 | **Explanatory side notes** | Select words or a sentence and press <kbd>Ctrl</kbd> <kbd>E</kbd>, or right-click them, to say why something happens, without putting it in the story. On any line of any page: texts, titles, quotes, answers, the details of a character or a location. Readers see a small sign, and open it only if they want to (<kbd>E</kbd> opens all of them). The words of a side note can have side notes too. The keys can be changed in the settings. |
 | **Definitions and questions** | Right-click a word for its *Definition*. Right-click a word or a sentence for *What does it mean?*: a chat explains it from the scenario. See [Writing assistant](#writing-assistant). |
+| **Title and summary** | *Suggest*, above the title of a page: the model reads the page and proposes a title and one line. Empty fields are filled, written ones only change when you say *Replace*. |
 | **Before the story** | One page for what happened before the first scene. It opens the story in the reader, and its characters are there when the story starts. |
 | **Choices** | An answer can open scenes, or only change a passage inside a later scene. |
 | **Outline** | The whole tree on the left. Close the chapters and sections you do not need now, drag to reorder, right-click to open, add, split or delete. |
 | **Rhythm** | The tension of the story over its tentpoles (three acts, hero's journey, four parts, or your own), and a list of the places where it sags. |
-| **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene. A version with only what is new to you. Notes filtered for art, level design or sound. Characters, locations and side notes open beside the story with <kbd>C</kbd>. |
+| **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene, which the whole story leaves out. A version with only what is new to you. Notes filtered for art, level design or sound. Characters, locations and side notes open beside the story with <kbd>C</kbd>. |
 | **Pages** | Bold, italic, fonts, sizes, colors, links, lists, pictures and videos in the text. Type `/Mira: ` at the start of a line for dialogue. Undo and redo everywhere. |
 | **Inspiration** | Paste links on any page: stories, chapters, sections, scenes, characters, locations, words and side notes. A YouTube video gets its title and picture, and plays right there: from a start to an end that you choose, once or again and again. Or keep it as a link. Readers see the videos with the title of the scene. |
 | **Moodboards, notes, comments** | On every story, chapter, section, scene, character and location. Comments also on selected words. |
@@ -52,7 +53,7 @@ Uninstall from Windows Settings, Apps. The database of a server is never deleted
 
 ## Writing assistant
 
-Typos are marked without it. A language model on the server can also check grammar, vocabulary and words that exist but are wrong there, in English and French, and explain passages of the scenario. It is free, optional, and runs only on your server: clients have nothing to install. Pick it in **Settings, Writing assistant** on the server:
+Typos are marked without it. A language model on the server can also check grammar, vocabulary and words that exist but are wrong there, in English and French, explain passages of the scenario, and propose titles and summaries. It is free, optional, and runs only on your server: clients have nothing to install. Pick it in **Settings, Writing assistant** on the server:
 
 | Model | Download | Quick with a graphics card of | English mistakes | French mistakes | Wrong alarms |
 |---|---|---|---|---|---|

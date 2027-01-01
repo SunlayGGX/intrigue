@@ -6,7 +6,7 @@ import { newId } from '../core/model.ts';
 import { IconButton, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { Told } from './Prose.tsx';
-import { Cell, about, bridge, digest, go, net, now, toast, ui, useCell } from './store.ts';
+import { Cell, about, bridge, digest, go, hasModel, net, now, toast, ui, useCell } from './store.ts';
 import type { Spot } from './Words.tsx';
 
 interface Chat { id: string; quote: string; line: string; page: string; turns: Turn[]; busy: boolean; bad: string }
@@ -26,7 +26,7 @@ async function answer(id: string) {
 const show = () => go(ui.value.panel === 'read' ? { beside: true, tab: 'chat' } : { side: true, tab: 'chat', panel: '' });
 export function explain(s: Pick<Spot, 'text' | 'line' | 'page'>) {
   if (about.second) return bridge.other({ explain: { text: s.text, line: s.line, page: s.page } }); // all chats are in one window, so that there are five at most
-  if (!net.value.ai.explain) { toast(net.value.role === 'server' ? 'No model to ask yet. Download one in Settings, under “Writing assistant”.' : net.value.state === 'online' ? 'The server has no model to ask yet. Its owner can download one in its settings.' : 'The model is on the server, and the server is not connected.', true); return; }
+  if (!hasModel()) return;
   if (chats.value.length >= MOST) { show(); toast(`${MOST} chats are open. Close one to ask about something else.`, true); return; }
   const id = newId(); chats.set([...chats.value, { id, quote: s.text, line: s.line, page: s.page, turns: [], busy: true, bad: '' }]); shown.set(id); show(); void answer(id);
 }

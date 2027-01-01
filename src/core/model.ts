@@ -127,7 +127,14 @@ export const chapterOf = (d: Data, id: string) => [id, ...around(d, id).map((p) 
 export const chapterNumber = (d: Data, c: Chapter) => c.before ? 'Before the story' : `Chapter ${chaptersOf(d, c.story).findIndex((x) => x.id === c.id) + 1}`;
 export const optionsOf = (d: Data, scene: string) => list(d.options, (o) => o.scene === scene).sort(byOrd);
 export const polesOf = (d: Data, story: string) => list(d.poles, (p) => p.story === story).sort((a, b) => a.at - b.at);
-export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort(byOrd);
+const letters = new Intl.Collator('en', { sensitivity: 'base', ignorePunctuation: true, numeric: true }); // the same order on every computer
+/** The letter that a word is under in the glossary, without its accent: “Œuf” is under O. “#”: a number. Empty: it has no name yet. */
+export function letterOf(title: string): string {
+  const c = /[\p{L}\p{N}]/u.exec(title)?.[0] ?? ''; if (/\p{N}/u.test(c)) return '#';
+  return /\p{Script=Latin}/u.test(c) ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].findLast((l) => letters.compare(l, c) <= 0)! : c.toUpperCase();
+}
+/** In the order that the team gave them. The glossary: from A to Z. */
+export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort((a, b) => (kind === 'term' && letters.compare(a.title, b.title)) || byOrd(a, b));
 export const partsOf = (d: Data, on: string) => list(d.parts, (p) => p.on === on).sort(byOrd);
 /** All the words of a page, with those of its parts. `text` gives the words of one text. */
 export const wordsOf = (d: Data, id: string, text: (id: string) => string) => [text(id), ...partsOf(d, id).map((p) => text(p.id).trim() && `${p.title}: ${text(p.id)}`)].map((s) => s.trim()).filter(Boolean).join('\n');

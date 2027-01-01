@@ -60,7 +60,7 @@ export class Host {
       const asked: unknown = JSON.parse(await text(req));
       return Array.isArray(asked) ? say(200, JSON.stringify(asked.filter((f) => isMedia(f) && !this.media.has(f)))) : say(400);
     }
-    const kind = /^\/ai\/(check|define|explain)$/.exec(req.url ?? '')?.[1] as keyof Asks | undefined;
+    const kind = /^\/ai\/(check|define|explain|sum)$/.exec(req.url ?? '')?.[1] as keyof Asks | undefined;
     if (kind && req.method === 'POST') {
       if (Number(req.headers['content-length'] ?? Infinity) > 5e5) return say(413);
       const ask = JSON.parse(await text(req)) as never, gone = new AbortController(); res.on('close', () => gone.abort());

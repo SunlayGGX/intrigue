@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
-import { contextFor, languageOf, readMistakes, secondReading } from '../src/core/assistant.ts';
+import { contextFor, detailsFor, languageOf, promptFor, readMistakes, readSum, secondReading } from '../src/core/assistant.ts';
 import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { WHY_KEY, keysOf, keysProblem } from '../src/core/keys.ts';
 import { clock, partOf, readLink, seconds } from '../src/core/links.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, letterOf, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, sheetsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
 import { called, finder, fullName } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
@@ -322,4 +322,20 @@ test('a link: what people paste, the videos in it, and the part to play', () => 
 test('inspirations: in order on their page, found by the search, and their pictures travel', () => {
   const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), file = `${'a'.repeat(32)}.jpg`, put = (label: string, ord: number, more = {}) => insert(d, 'inspirations', { story, on: story, url: 'https://example.com/old-boats', label, ord, by: 'A', at: 1, ...more }); put('Fog over a lake', 2, { file }); put('', 1); const gone = put('Gone', 3, { file: `${'b'.repeat(32)}.jpg` }); patch(d, 'inspirations', gone, { gone: 1 });
   assert.deepEqual(inspirationsOf(readAll(d), story).map((x) => x.label), ['', 'Fog over a lake']); assert.deepEqual([...mediaIn(d)], [file]); for (const q of ['fog lake', 'old-boats']) assert.equal(search(readAll(d), q, () => '', story)[0]?.id, story, q);
+});
+
+test('the glossary goes from A to Z, under its letters, whatever the order of the words was', () => {
+  const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), add = (kind: 'term' | 'character', l: string[]) => l.forEach((title, i) => insert(d, 'sheets', { story, kind, title, hook: '', ord: i, tint: 0 })); add('term', ['zone', 'Écluse', 'Pylon', '“Cabin”', 'œuf', '10 bells', '9 bells', 'eau', 'Pylon 2', 'Orage', '']); add('character', ['Noor', 'Ilan']);
+  const all = readAll(d), words = sheetsOf(all, story, 'term').map((x) => x.title); assert.deepEqual(words, ['', '9 bells', '10 bells', '“Cabin”', 'eau', 'Écluse', 'œuf', 'Orage', 'Pylon', 'Pylon 2', 'zone']);
+  assert.deepEqual(words.map(letterOf), ['', '#', '#', 'C', 'E', 'E', 'O', 'O', 'P', 'P', 'Z']); assert.equal(letterOf('Ключ'), 'К'); assert.deepEqual(sheetsOf(all, story, 'character').map((x) => x.title), ['Noor', 'Ilan'], 'only the glossary');
+});
+
+test('a title and a line are asked from what is written on a page, never from its old title and line', () => {
+  const d = new Y.Doc(), { story, scene } = createStory(d, 'S', 1, me), section = [...readAll(d).sections.keys()][0], add = (title: string, ord: number, more: Partial<Scene> = {}) => insert(d, 'scenes', { ...newScene(story, section, ord, me), title, ...more }), text = (id: string) => { const f = bodyOf(d, 'scenes', id); return f ? plainText(readBody(f)) : ''; };
+  patch(d, 'scenes', scene, { title: 'Old title', hook: 'Old line', ask: 'Go up?' }); insert(d, 'options', { on: scene, label: 'Yes', effect: 'she leaves', ord: 1 } as never); const only = add('Summit', 2, { hook: 'She arrives' }), bare = add('Empty', 3), cut = add('Gone', 4, { cut: 'cut' }); writeBody(schema, bodyOf(d, 'scenes', scene)!, doc('Noor oils the wheel.')); writeBody(schema, bodyOf(d, 'scenes', cut)!, doc('Forget this.'));
+  const all = readAll(d), own = detailsFor(all, scene, text), whole = detailsFor(all, section, text);
+  assert.ok(own.includes('Noor oils the wheel.') && own.includes('The player decides: Go up?') && !own.includes('Old'), own); assert.equal(detailsFor(all, bare, text), ''); assert.equal(detailsFor(all, only, text), '', 'a line alone is no text'); assert.equal(detailsFor(all, 'nobody', text), '');
+  assert.ok(whole.includes('## Old title\n') && whole.includes('Noor oils') && whole.includes('## Summit\nShe arrives') && !whole.includes('Forget') && !whole.includes('Empty'), whole); assert.equal(detailsFor(all, story, text), whole);
+  assert.deepEqual(readSum('{"title":" “The wheel.” ","line":"Noor oils\\nthe wheel."}'), { title: 'The wheel', hook: 'Noor oils the wheel.' }); assert.deepEqual(readSum('{"title":"Wait...","line":3}'), { title: 'Wait...', hook: '' }); assert.deepEqual(readSum('{"title":"The'), { title: '', hook: '' }); assert.deepEqual(readSum('null'), { title: '', hook: '' });
+  assert.ok(promptFor('sum', { kind: 'scene', text: 'Elle a pris la clé et elle est partie.' }).messages[0].content.includes('Write both in French')); assert.ok(promptFor('sum', { kind: 'toString', text: 'x' }).messages[0].content.includes('You get a page.'));
 });

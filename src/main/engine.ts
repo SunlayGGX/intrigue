@@ -102,12 +102,13 @@ export class Engine {
     try {
       if (!prompt.schema) { yield* this.say(m, prompt, signal); return; }
       const whole = async (p: Prompt) => { let s = ''; for await (const t of this.say(m, p, signal)) s += t; return s; };
-      let all = await whole(prompt); const again = secondReading((ask as Asks['check']).text.slice(0, 6000), all); if (again) all = again.keep(await whole(again.prompt));
+      let all = await whole(prompt); if (kind !== 'check') { yield all; return; }
+      const again = secondReading((ask as Asks['check']).text.slice(0, 6000), all); if (again) all = again.keep(await whole(again.prompt));
       this.checked.set(same, all); if (this.checked.size > 2000) this.checked.delete(this.checked.keys().next().value!); yield all;
     } finally { this.waiting--; }
   }
-  private async *say(m: Model, { messages, schema, most }: Prompt, signal: AbortSignal): AsyncGenerator<string> {
-    const body = JSON.stringify({ messages, max_tokens: most, stream: true, ...(schema ? { temperature: 0, response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : { temperature: 0.6, top_p: 0.95, top_k: 64 }) });
+  private async *say(m: Model, { messages, schema, free, most }: Prompt, signal: AbortSignal): AsyncGenerator<string> {
+    const body = JSON.stringify({ messages, max_tokens: most, stream: true, ...(schema && { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } }), ...(schema && !free ? { temperature: 0 } : { temperature: 0.6, top_p: 0.95, top_k: 64 }) });
     const post = async () => { const r = await this.start(m); signal.throwIfAborted(); return new Promise<http.IncomingMessage>((ok, fail) => { http.request({ host: '127.0.0.1', port: r.port, method: 'POST', path: '/v1/chat/completions', agent: false, signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${r.key}` } }, ok).on('error', fail).end(body); }); };
     // A model that crashed since the last question starts again, once.
     const res = await post().catch(async (e: NodeJS.ErrnoException) => { if (!['ECONNREFUSED', 'ECONNRESET'].includes(e.code ?? '') || signal.aborted) throw e; await this.quit(m.id); return post(); });

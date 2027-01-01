@@ -18,7 +18,7 @@ import { bridge, digest, go, markSeen, newsOf, openSheet, prefs, setPrefs, useCe
 
 type Mode = 'short' | 'full' | 'news';
 type Shot = { file: string; kind: string };
-type Step = { key: string; scene?: Scene; section?: Section; chapter?: Chapter; tint: number; shot?: Shot } & ({ kind: 'chapter' | 'section' | 'title' | 'ask' | 'end' } | { kind: 'text'; blocks: Json[]; /** Why this passage is here. */ why?: string });
+type Step = { key: string; scene?: Scene; section?: Section; chapter?: Chapter; tint: number; shot?: Shot; /** The page in one line. Empty in the whole story, where the text says it. */ line?: string } & ({ kind: 'chapter' | 'section' | 'title' | 'ask' | 'end' } | { kind: 'text'; blocks: Json[]; /** Why this passage is here. */ why?: string });
 
 /** The passages of a scene that play for these picks, each with the answer it comes from. */
 function passages(d: Data, json: Json, picks: ReadonlySet<string>, all: boolean): { blocks: Json[]; why?: string }[] {
@@ -43,14 +43,15 @@ function textSteps(d: Data, id: string, shots: Shot[], picks: ReadonlySet<string
 }
 function stepsFor(d: Data, before: Chapter[], scenes: Scene[], mode: Mode, picks: ReadonlySet<string>): Step[] {
   const out: Step[] = [], shotOf = (p: Chapter): Shot | undefined => { const c = coverOf(d, p); return c?.file ? { file: c.file, kind: c.kind } : undefined; }; let section = '', part: Chapter | undefined;
-  for (const c of before) { const shots = shotsOf(d, c); out.push({ key: c.id, kind: 'chapter', chapter: c, tint: 0, shot: shots[0] ?? digest(c.id).pictures[0] }); if (mode !== 'short') out.push(...textSteps(d, c.id, shots, picks, mode === 'news', { chapter: c, tint: 0 })); }
+  const line = (p: { id: string; hook: string }, told = [p]) => (mode === 'full' && told.some((x) => digest(x.id).text.trim()) ? '' : p.hook), inside = (p: { id: string }) => scenesOf(d, p.id).filter((x) => x.cut !== 'cut');
+  for (const c of before) { const shots = shotsOf(d, c); out.push({ key: c.id, kind: 'chapter', chapter: c, line: line(c), tint: 0, shot: shots[0] ?? digest(c.id).pictures[0] }); if (mode !== 'short') out.push(...textSteps(d, c.id, shots, picks, mode === 'news', { chapter: c, tint: 0 })); }
   for (const s of scenes) {
     const sec = d.sections.get(s.section)!, chapter = chapterOf(d, sec.id), base = { scene: s, section: sec, tint: sec.tint };
-    if (chapter && chapter !== part && mode !== 'news') out.push({ key: chapter.id, kind: 'chapter', chapter, tint: sec.tint, shot: shotOf(chapter) });
+    if (chapter && chapter !== part && mode !== 'news') out.push({ key: chapter.id, kind: 'chapter', chapter, line: line(chapter, inside(chapter)), tint: sec.tint, shot: shotOf(chapter) });
     part = chapter;
-    if (sec.id !== section && mode !== 'news') { section = sec.id; out.push({ ...base, scene: undefined, key: sec.id, kind: 'section', shot: shotOf(sec) }); }
+    if (sec.id !== section && mode !== 'news') { section = sec.id; out.push({ ...base, scene: undefined, key: sec.id, kind: 'section', line: line(sec, inside(sec)), shot: shotOf(sec) }); }
     const shots = shotsOf(d, s);
-    out.push({ ...base, key: s.id, kind: 'title', shot: shots[0] ?? digest(s.id).pictures[0] });
+    out.push({ ...base, key: s.id, kind: 'title', line: line(s), shot: shots[0] ?? digest(s.id).pictures[0] });
     if (mode !== 'short') out.push(...textSteps(d, s.id, shots, picks, mode === 'news', base));
     const options = optionsOf(d, s.id);
     if (options.length) { out.push({ ...base, key: `${s.id} ask`, kind: 'ask', shot: shots.at(-1) }); if (mode !== 'news' && !options.some((o) => picks.has(o.id))) return out; }
@@ -58,7 +59,7 @@ function stepsFor(d: Data, before: Chapter[], scenes: Scene[], mode: Mode, picks
   out.push({ key: 'end', kind: 'end', tint: 0, scene: mode === 'news' ? undefined : scenes.at(-1) });
   return out;
 }
-const timeOf = (s: Step) => (s.kind === 'text' ? minutes(countWords(s.blocks.map(plainText).join(' ')), s.shot ? 0.3 : 0) : s.kind === 'end' ? 0 : minutes(countWords((s.scene ?? s.section ?? s.chapter)?.hook ?? '') + 6, 0.5));
+const timeOf = (s: Step) => (s.kind === 'text' ? minutes(countWords(s.blocks.map(plainText).join(' ')), s.shot ? 0.3 : 0) : s.kind === 'end' ? 0 : minutes(countWords(s.line ?? (s.scene?.ask ?? '')) + 6, 0.5));
 
 export function Read() {
   const d = useData(), u = useUi(), p = useCell(prefs), words = useTexts(), story = d.stories.get(u.story)!, [mode, setMode] = useState<Mode | ''>(''), [picks, setPicks] = useState<ReadonlySet<string>>(new Set()), [at, setAt] = useState(0), [say, setSay] = useState(false), [quote, setQuote] = useState(''), [found, setFound] = useState<ReadonlySet<string>>(new Set()), [notes, setNotes] = useState(true), { beside } = u, setBeside = (on: boolean) => go({ beside: on }), find = useNames(), whys = useWhys(), talks = useCell(chats).length, floating = useRef(false), openWhys = () => { flipped.set(new Set()); setPrefs({ whys: !p.whys }); };
@@ -112,9 +113,9 @@ export function Read() {
     <main key={step.key} onPointerDownCapture={() => { floating.current = !!document.querySelector('.menu:popover-open'); }} onClick={(e) => { if (floating.current || (e.target as HTMLElement).closest('button, a, video, input, .field, [data-sheet]') || String(getSelection() ?? '')) return; if (step.kind !== 'ask' || mode === 'news') (e.clientX < innerWidth * 0.25 ? back : next)(); }}>
       {step.shot && <div className="shot"><Pic file={step.shot.file} kind={step.shot.kind} play /></div>}
       <div className="say-it">
-        {step.kind === 'chapter' && <>{step.chapter!.title && <small>{chapterNumber(d, step.chapter!)}</small>}<h1>{title(step.chapter!, chapterNumber(d, step.chapter!))}</h1><p><Told text={step.chapter!.hook} of={`${step.chapter!.id}.hook`} /></p><Facts id={step.chapter!.id} read={openSheet} /><Inspirations id={step.chapter!.id} read /></>}
-        {step.kind === 'section' && <><h1>{title(step.section!, 'Untitled section')}</h1><p><Told text={step.section!.hook} of={`${step.section!.id}.hook`} /></p><Facts id={step.section!.id} read={openSheet} /><Inspirations id={step.section!.id} read /></>}
-        {step.kind === 'title' && <>{s!.need === 'optional' && <small>Optional</small>}{s!.kind === 'ending' && <small>Ending</small>}{mode === 'news' && <small>{step.section!.title}</small>}<h1>{title(s!, titleOf(s!))}</h1><p><Told text={s!.hook} of={`${s!.id}.hook`} /></p><Facts id={s!.id} read={openSheet} /><Inspirations id={s!.id} read /></>}
+        {step.kind === 'chapter' && <>{step.chapter!.title && <small>{chapterNumber(d, step.chapter!)}</small>}<h1>{title(step.chapter!, chapterNumber(d, step.chapter!))}</h1>{step.line && <p><Told text={step.line} of={`${step.chapter!.id}.hook`} /></p>}<Facts id={step.chapter!.id} read={openSheet} /><Inspirations id={step.chapter!.id} read /></>}
+        {step.kind === 'section' && <><h1>{title(step.section!, 'Untitled section')}</h1>{step.line && <p><Told text={step.line} of={`${step.section!.id}.hook`} /></p>}<Facts id={step.section!.id} read={openSheet} /><Inspirations id={step.section!.id} read /></>}
+        {step.kind === 'title' && <>{s!.need === 'optional' && <small>Optional</small>}{s!.kind === 'ending' && <small>Ending</small>}{mode === 'news' && <small>{step.section!.title}</small>}<h1>{title(s!, titleOf(s!))}</h1>{step.line && <p><Told text={step.line} of={`${s!.id}.hook`} /></p>}<Facts id={s!.id} read={openSheet} /><Inspirations id={s!.id} read /></>}
         {step.kind === 'text' && <>{step.why && <small className="why"><Split size={15} />{step.why}</small>}<Prose blocks={step.blocks} data={d} find={find} whys={whys} /></>}
         {step.kind === 'ask' && <><h1>{s!.ask ? <Told text={s!.ask} of={`${s!.id}.ask`} /> : 'What do you do?'}</h1><div className="answers">{optionsOf(d, s!.id).map((o, k) => <Fragment key={o.id}><button className={cx(picks.has(o.id) && 'on')} disabled={mode === 'news'} onClick={() => pick(o)}><kbd>{k + 1}</kbd><span><b>{o.label ? <Told text={o.label} of={`${o.id}.label`} bare apart /> : 'Unnamed answer'}</b>{(mode === 'news' || picks.has(o.id)) && o.effect && <small><Told text={o.effect} of={`${o.id}.effect`} bare apart /></small>}</span></button><Explained of={[`${o.id}.label`, ...(mode === 'news' || picks.has(o.id) ? [`${o.id}.effect`] : [])]} /></Fragment>)}</div></>}
         {step.kind === 'end' && <>{mode === 'news' ? <><h1>You are up to date</h1><p>That was everything new since your last visit.</p></> : s?.kind === 'ending' ? <><h1>{titleOf(s)}</h1><p>{endings.length > 1 ? `You found ${found.size || 1} of ${endings.length} endings.` : 'You reached the end.'}</p></> : <><h1>This is as far as it goes</h1><p>No ending is written for this path yet.</p></>}

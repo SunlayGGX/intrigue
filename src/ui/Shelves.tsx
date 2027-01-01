@@ -1,8 +1,8 @@
 // What is true for the whole story, always at hand: characters, locations, the words of the team and side notes. A name opens its page, and shows a card under the mouse. Nothing opens inside the list, so it stays short.
-import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, PenLine, Plus } from 'lucide-react';
 import { castAt, placesOf } from '../core/cast.ts';
-import { coverOf, pinsOf, sheetsOf, type Sheet } from '../core/model.ts';
+import { coverOf, letterOf, pinsOf, sheetsOf, type Sheet } from '../core/model.ts';
 import { Badge, Glance, SheetFacts, nameOf } from './Cast.tsx';
 import { Inspirations } from './Inspiration.tsx';
 import { useNames } from './Names.tsx';
@@ -49,9 +49,9 @@ export function Shelves({ page, read, row }: { page: string; read?: boolean; row
     return <section key={kind} className="shelf">
       <div className="row head"><button className="fold" aria-expanded={!shut} aria-label={`${shut ? 'Expand' : 'Collapse'} ${title}`} onClick={() => fold([kind], !shut)}><ChevronRight size={15} /></button><button className="name" onClick={() => fold([kind], !shut)}><span>{title}</span></button>{all.length > 0 && <small>{all.length}</small>}{!read && <IconButton icon={Plus} size={15} label={`Add a ${WORD[kind]}`} onClick={() => add()} />}</div>
       {!shut && all.map((s, i) => {
-        const { className, ...drag } = row?.(s, i) ?? {}, note = (s.tags ?? s.aka)?.[0], news = newsOf(p, s) && <b className="news" title="New to you, or changed since you read it" />, look = cx('row entry', some && !here.has(s.id) && 'away', !read && page === s.id && 'on', className);
-        if (read) return <button key={s.id} className={look} onClick={() => openSheet(s.id)}><Badge of={s} size={36} /><span><b>{nameOf(s)}</b>{(s.hook || note) && <small>{s.hook || note}</small>}</span>{news}</button>;
-        return <button key={s.id} {...drag} className={look} style={peek === s.id ? { anchorName: '--peek' } as CSSProperties : undefined} onClick={() => { hide(); if (p.second) openSheet(s.id); else go({ page: s.id, view: 'page' }); }} onDoubleClick={() => go({ page: s.id, view: 'page' })} onContextMenu={menuFor(s.id)} onPointerDown={hide} onPointerEnter={() => soon(s.id, seen ? 40 : 350)} onPointerLeave={() => soon('', 120)}><Badge of={s} /><span>{nameOf(s)}</span><small>{note}{news}</small></button>;
+        const letter = kind === 'term' ? letterOf(s.title) : '', head = letter && letter !== (i ? letterOf(all[i - 1].title) : '') && <h5 className="letter">{letter}</h5>, { className, ...drag } = (kind !== 'term' && row?.(s, i)) || {}, note = (s.tags ?? s.aka)?.[0], news = newsOf(p, s) && <b className="news" title="New to you, or changed since you read it" />, look = cx('row entry', some && !here.has(s.id) && 'away', !read && page === s.id && 'on', className);
+        if (read) return <Fragment key={s.id}>{head}<button className={look} onClick={() => openSheet(s.id)}><Badge of={s} size={36} /><span><b>{nameOf(s)}</b>{(s.hook || note) && <small>{s.hook || note}</small>}</span>{news}</button></Fragment>;
+        return <Fragment key={s.id}>{head}<button {...drag} className={look} style={peek === s.id ? { anchorName: '--peek' } as CSSProperties : undefined} onClick={() => { hide(); if (p.second) openSheet(s.id); else go({ page: s.id, view: 'page' }); }} onDoubleClick={() => go({ page: s.id, view: 'page' })} onContextMenu={menuFor(s.id)} onPointerDown={hide} onPointerEnter={() => soon(s.id, seen ? 40 : 350)} onPointerLeave={() => soon('', 120)}><Badge of={s} /><span>{nameOf(s)}</span><small>{note}{news}</small></button></Fragment>;
       })}
       {!shut && !all.length && <button className="btn quiet" onClick={() => add(kind === 'note' ? 'What the group is after' : '')}><Plus size={16} />{kind === 'note' ? 'What is the group after?' : kind === 'term' ? 'First word' : `First ${kind}`}</button>}
     </section>;

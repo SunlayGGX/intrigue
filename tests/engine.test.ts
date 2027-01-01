@@ -60,6 +60,7 @@ test('clients ask the server, hear which models it has, and stop what they do no
   await assert.rejects(all_(l.ask('define', { word: 'x', line: '' }, never)), /no model for this/);
   e.use = { check: 'off', explain: 'gemma-4-e2b' }; h.offers({ check: '', explain: 'Gemma 4 E2B' }); await until(() => l.ai.explain === 'Gemma 4 E2B');
   let pieces = 0; for await (const _ of l.ask('explain', { context: '## Glossary of the team\n- Pylon: a tower', quote: 'é', line: 'été', turns: [] }, never)) pieces++; assert.ok(pieces > 1, 'in pieces');
+  assert.deepEqual(JSON.parse(await all_(l.ask('sum', { kind: 'scene', text: 'The radio hisses.' }, never))), { title: 'The hissing radio.', line: 'Noor hears a voice.' });
   await assert.rejects(all_(l.ask('explain', { context: 'x'.repeat(600_000), quote: '', line: '', turns: [] }, never)));
   const stop = new AbortController(), wait = assert.rejects((async () => { for await (const _ of l.ask('explain', { context: '', quote: 'long', line: '', turns: [] }, stop.signal)) stop.abort(); })()); await wait; await until(() => asked().includes('"stopped"'));
   const r = await fetch(`https://127.0.0.1:${to.port}/ai/check`, { method: 'POST' }).catch(() => null); assert.equal(r, null, 'an unknown certificate is refused by others');

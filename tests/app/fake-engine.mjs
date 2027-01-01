@@ -8,7 +8,8 @@ http.createServer(async (q, r) => {
   if (process.env.FAKE_LOG) (await import('node:fs')).appendFileSync(process.env.FAKE_LOG, `${body}\n`);
   if (last.includes('die now')) process.exit(3);
   const text = /<paragraph>\n([\s\S]*)\n<\/paragraph>/.exec(last)?.[1], glossary = /## Glossary of the team\n- ([^\n]*)/.exec(system)?.[1];
-  const answer = x.response_format && !text ? JSON.stringify({ verdicts: [...last.matchAll(/^(\d+)\. [^]*?\(“(.*?)” to/gm)].map(([, n, w]) => ({ number: Number(n), why: 'x', mistake: w !== 'slowly' })) })
+  const answer = x.response_format?.json_schema.schema.properties.title ? JSON.stringify({ title: 'The hissing radio.', line: 'Noor hears a voice.' })
+    : x.response_format && !text ? JSON.stringify({ verdicts: [...last.matchAll(/^(\d+)\. [^]*?\(“(.*?)” to/gm)].map(([, n, w]) => ({ number: Number(n), why: 'x', mistake: w !== 'slowly' })) })
     : x.response_format ? JSON.stringify({ mistakes: Object.entries(WRONG).filter(([w]) => text.includes(w)).map(([quote, [fix, kind]]) => ({ quote, fix, kind, why: `“${quote}” is not right here.` })) })
     : system.startsWith('You are a dictionary') ? (/^zorgle/i.test(last) ? '?' : '[noun] A word that no dictionary has yet.\n[verb] To act like it.')
       : `She looks at the lever because she knows the voice. ${glossary ? `The team says: ${glossary}` : 'Nothing in the glossary.'} Asked ${x.messages.filter((m) => m.role === 'user').length} times.`;

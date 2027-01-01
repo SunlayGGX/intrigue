@@ -169,6 +169,8 @@ button.tag:hover, .tag.on { color: var(--ink); background: light-dark(#e3e1ea, #
 .shelf + .shelf { margin-top: 8px; }
 .shelf > .btn { margin-left: 18px; font-size: 13px; height: 30px; }
 .row.entry { padding: 4px 8px 4px 24px; }
+.letter { display: flex; align-items: center; gap: 8px; margin: 6px 8px 2px 27px; font-size: 12px; font-weight: 700; color: var(--soft); }
+.letter::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .row.entry > span { font-weight: 500; }
 .row.entry > small { max-width: 90px; }
 .row.entry.away:not(:hover) > :is(span, .badge) { opacity: 0.5; }
@@ -452,6 +454,10 @@ svg.bead.end { color: var(--ink); }
 .nth { display: inline-flex; align-items: center; gap: 2px; }
 .nth .icon { width: 26px; height: 26px; }
 .crumbs small { margin-left: auto; font-size: 13px; }
+.proposed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 12px; padding: 9px 9px 9px 14px; border-radius: 10px; background: var(--raise); }
+.proposed > svg { flex: none; color: var(--soft); }
+.proposed > p { flex: 1 1 240px; min-width: 0; font: 550 17px/1.4 var(--text); overflow-wrap: anywhere; }
+.proposed > span { display: flex; gap: 4px; margin-left: auto; }
 .page > .title { padding-bottom: 0.16em; font: 650 40px/1.15 var(--text); letter-spacing: -0.015em; }
 .page > .hook { font: 20px/1.45 var(--text); color: var(--soft); margin-top: 4px; padding-bottom: 3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
@@ -718,6 +724,7 @@ input.moment:not([type='checkbox']) { width: 62px; height: 28px; padding: 0 7px;
 .beside > .tabs { margin: 2px 0 14px; }
 /* Names with their line, so that the list can be read by itself. */
 .beside .row.entry { padding: 6px 8px; gap: 11px; }
+:is(.beside, .second) .letter { margin-left: 10px; font-size: 13px; }
 :is(.beside, .second) .row.entry > span :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
 :is(.beside, .second) .row.entry > span b { font-weight: 600; }
 :is(.beside, .second) .row.entry > span small { font-size: 13px; color: var(--soft); }
