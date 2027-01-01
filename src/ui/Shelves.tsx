@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronRight, PenLine, Plus } from 'lucide-react
 import { castAt, placesOf } from '../core/cast.ts';
 import { coverOf, pinsOf, sheetsOf, type Sheet } from '../core/model.ts';
 import { Badge, Glance, SheetFacts, nameOf } from './Cast.tsx';
+import { Inspirations } from './Inspiration.tsx';
 import { useNames } from './Names.tsx';
 import { PartsRead } from './Parts.tsx';
 import { Prose, Told, useWhys } from './Prose.tsx';
@@ -28,6 +29,7 @@ export function SheetRead({ s }: { s: Sheet }) {
     {text.text.trim() && <Prose blocks={text.json.content ?? []} data={d} find={find} whys={whys} />}
     <PartsRead id={s.id} data={d} find={find} whys={whys} />
     {pictures.length > 1 && <div className="thumbs">{pictures.filter((x) => x.id !== cover?.id).map((x) => <button key={x.id} aria-label={x.text || 'Look closer'} title={x.text} onClick={() => setBig(x.id)}><Pic thumb file={x.file!} kind={x.kind} text={x.text} /></button>)}</div>}
+    <Inspirations id={s.id} read />
     {big && <Lightbox pins={pictures} at={big} onClose={() => setBig('')} onMove={setBig} />}
   </article>;
 }

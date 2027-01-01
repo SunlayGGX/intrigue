@@ -5,9 +5,10 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwareness
 import * as Y from 'yjs';
 import type { Bridge, Net, Prefs, Release } from '../core/bridge.ts';
 import { readBody, settle, type Json } from '../core/merge.ts';
-import { moveFor } from '../core/cast.ts';
+import { moveFor, placesOf } from '../core/cast.ts';
 import * as M from '../core/model.ts';
 import { schema } from '../core/schema.ts';
+import { readLink } from '../core/links.ts';
 import { called } from '../core/names.ts';
 import { countWords, minutes, optionsIn, plainText, speakers } from '../core/text.ts';
 
@@ -109,8 +110,8 @@ export const touched = (id: string) => { const t = tableOf(id); if (t) doc.trans
 
 export function addScene(section: string, index: number, more: Partial<M.Scene> = {}): string {
   const d = now(), s = d.sections.get(section)!, rows = M.scenesIn(d, section), all = M.sectionsOf(d, s.story);
-  const last = rows[index - 1] ?? all.slice(0, all.findIndex((x) => x.id === section)).flatMap((x) => M.scenesIn(d, x.id)).at(-1); // it goes on at the tension of the scene before it
-  return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...(last && { heat: last.heat }), ...more }));
+  const last = rows[index - 1] ?? all.slice(0, all.findIndex((x) => x.id === section)).flatMap((x) => M.scenesIn(d, x.id)).at(-1); // it goes on at the tension and in the location of the scene before it
+  return act(() => M.insert(doc, 'scenes', { ...M.newScene(s.story, section, ordFor('scenes', rows, index), me()), ...(last && { heat: last.heat, ...Object.fromEntries(placesOf(d, last.id).map((x) => [M.linkTo(x.id), 'in'])) }), ...more }));
 }
 /** A new section at the end of a chapter: the one looked at, else the last one. */
 export function addSection(story: string, chapter = [M.chapterOf(now(), ui.value.page), M.chaptersOf(now(), story).at(-1)].find((c) => c && !c.before)?.id): string {
@@ -198,6 +199,18 @@ export async function addFiles(on: string, files: Iterable<File>, at?: { x: numb
   return out;
 }
 /** Keeps a file and measures it, for a picture inside a text. */
+/** Puts every link of a text on a page. */
+export function addLinks(on: string, text: string): boolean {
+  const all = text.split(/\s+/).flatMap((t) => readLink(t) ?? []), story = rowOf(now(), on)?.story; if (!story) return false; if (!all.length) { toast('This is not a link. Copy the address of the page, as in https://example.com.', true); return false; }
+  const last = M.inspirationsOf(now(), on).at(-1)?.ord ?? 0, ids = act(() => { M.patch(doc, tableOf(on)!, on, stamp() as never); return all.map(({ url, from, to }, i) => M.insert(doc, 'inspirations', { story, on, url, label: '', ord: last + 1 + i, from, to, ...stamp() })); });
+  all.forEach((x, i) => { if (x.video) void lookAt(ids[i], x.video); }); return true;
+}
+/** The title and the picture of a video, from YouTube. They belong to adding it, so they are no step of their own to undo. */
+export async function lookAt(id: string, video: string) {
+  const v = await bridge.video(video).catch(() => null), x = now().inspirations.get(id); // offline: the link works without them
+  if (v && x && !x.gone) doc.transact(() => M.patch(doc, 'inspirations', id, { ...(!x.label && v.title && { label: v.title }), ...(v.file && { file: v.file }) }), 'stamp');
+}
+export const editLink = (x: M.Inspiration, c: Partial<M.Inspiration>, typed: boolean) => (typed ? typing : act)(() => { M.patch(doc, 'inspirations', x.id, c); M.patch(doc, tableOf(x.on)!, x.on, stamp() as never); });
 export async function keepFile(f: File) { const { file, kind } = await bridge.addFile(f); return { file, kind, ...(await measure(file, kind)) }; }
 const measure = (file: string, kind: string) => new Promise<{ w: number; h: number }>((ok, fail) => {
   const src = `app://media/${file}`, bad = () => fail(new Error('This file cannot be shown. Save it as PNG, JPEG or MP4 and try again.'));

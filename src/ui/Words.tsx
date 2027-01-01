@@ -1,9 +1,10 @@
 // What can be done with a word or a passage: right-click on it, in any text of the story. The answer opens in a small card next to it.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { BookA, MessageCircleQuestion } from 'lucide-react';
 import { languageOf } from '../core/assistant.ts';
 import type { WordAction } from '../core/bridge.ts';
 import { readBody, writeBody } from '../core/merge.ts';
+import { WHY_KEY, keysOf } from '../core/keys.ts';
 import { insert, newId, patch, type Comment } from '../core/model.ts';
 import { called, finder } from '../core/names.ts';
 import { schema } from '../core/schema.ts';
@@ -17,7 +18,7 @@ import { Cell, act, addSheet, bodyFor, bridge, doc, go, me, net, now, prefs, row
 
 export type Box = { left: number; top: number; width: number; height: number };
 /** Where somebody right-clicked: a word, or the selected words. */
-export interface Spot { text: string; /** Short enough for a dictionary. */ word: boolean; /** The passage around it. */ line: string; page: string; /** The page, or the part of it, whose text this is. */ body: string; box: Box; mistake?: HTMLElement; typo?: HTMLElement; /** In the text of a page. */ from?: Place; to?: Place; /** In a line of the story: which one, and which time that the words come there. */ field?: { of: string; nth: number } }
+export interface Spot { text: string; /** Short enough for a dictionary. */ word: boolean; /** The passage around it. */ line: string; page: string; /** The page, or the part of it, whose text this is. */ body: string; box: Box; /** The card or the note that the words are in. */ inside?: Element; mistake?: HTMLElement; typo?: HTMLElement; /** In the text of a page. */ from?: Place; to?: Place; /** In a line of the story: which one, and which time that the words come there. */ field?: { of: string; nth: number } }
 
 const TEXT = '[data-field], .prose, .field, .say-it h1, .say-it p, .say-it dd, .lobby h1, .lobby p, .papers p, .sheet p, .sheet dd, .glance p, .say p, .talk blockquote, .peek p, .answers b, .why-note, .reply';
 const WORD = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu, BEFORE = /^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu)['’](?=\p{L}{2})/iu;
@@ -33,27 +34,32 @@ function wordAt(s: string, at: number): [number, number] | null {
 }
 const letters = (e: Element) => { const l: Text[] = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const x = n.parentElement!.closest('.caret, .why-at, .why-note, .when, figcaption'); if (!x || x.contains(e)) l.push(n as Text); } return l; };
 const words = (e: Element) => letters(e).map((n) => n.data).join('');
-const blockOf = (n: Node) => { let e = n.parentElement!; while (e.parentElement && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
+const blockOf = (n: Node) => { let e = n instanceof HTMLElement ? n : n.parentElement!; while (e.parentElement && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
 const place = (n: Text, at: number): Place => { const b = blockOf(n), l = letters(b), block = words(b); return { block, at: l.slice(0, l.indexOf(n)).reduce((k, x) => k + x.length, at), nth: [...(b.closest('.prose') ?? b).querySelectorAll('p, h1, h2, h3, h4')].filter((x) => words(x) === block).indexOf(b) }; };
 
-function spotAt(e: MouseEvent): Spot | null {
-  const el = e.target as HTMLElement; if (!el.closest?.(TEXT)) return null;
+export const insideOf = (e: Element) => e.closest('.card-at, .note') ?? undefined;
+/** The words under the mouse. Without a mouse: the selected ones, or the one at the caret. */
+function spotAt(e?: MouseEvent): Spot | null {
+  const sel = getSelection(), chosen = sel?.rangeCount ? sel.getRangeAt(0) : null, start = chosen?.startContainer, el = (e ? e.target : start instanceof Text ? start.parentElement : start) as HTMLElement | undefined; if (!el?.closest?.(TEXT)) return null;
+  // A caret that nobody sees, or the page that the reader or the board covers.
+  if (!e && ((chosen!.collapsed && !el.isContentEditable) || (el.closest('.app > .body') && document.querySelector('.read, .board')))) return null;
   const typo = el.closest<HTMLElement>('.typo') ?? undefined, line = el.closest<HTMLElement>('[data-field]');
   const page = el.closest<HTMLElement>('[data-page]')?.dataset.page || ui.value.page || ui.value.story, mistake = el.closest<HTMLElement>('.mistake') ?? undefined, body = el.closest<HTMLElement>('[data-body]')?.dataset.body ?? page;
-  const make = (text: string, line: string, box: Box): Spot | null => (text.trim() ? { text: text.trim().slice(0, 2000), word: text.trim().length <= 60 && !/[.!?\n]/.test(text.trim()) && text.trim().split(/\s+/).length <= 4, line: line.slice(0, 4000), page, body, box, mistake, typo } : null);
+  const make = (text: string, line: string, box: Box): Spot | null => (text.trim() ? { text: text.trim().slice(0, 2000), word: text.trim().length <= 60 && !/[.!?\n]/.test(text.trim()) && text.trim().split(/\s+/).length <= 4, line: line.slice(0, 4000), page, body, box, inside: insideOf(el), mistake, typo } : null);
   if (el instanceof HTMLInputElement) { const w = el.closest('.speech') && wordAt(el.value, el.selectionStart ?? 0); return w ? make(el.value.slice(...w), el.value, el.getBoundingClientRect()) : null; } // who speaks
-  const sel = getSelection(), inside = (r: DOMRect) => e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2;
-  let range = sel?.rangeCount && !sel.isCollapsed && [...sel.getRangeAt(0).getClientRects()].some(inside) ? sel.getRangeAt(0) : null;
+  const inside = (r: DOMRect) => !e || e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2;
+  let range = chosen && !chosen.collapsed && [...chosen.getClientRects()].some(inside) ? chosen : null;
   if (!range) {
-    const c = document.caretPositionFromPoint(e.clientX, e.clientY); if (!(c?.offsetNode instanceof Text)) return null;
-    const all = letters(blockOf(c.offsetNode)), i = all.indexOf(c.offsetNode); if (i < 0) return null;
-    const w = wordAt(all.map((n) => n.data).join(''), all.slice(0, i).reduce((k, n) => k + n.length, c.offset)); if (!w) return null;
-    range = document.createRange(); let n = 0;
+    const c = e ? document.caretPositionFromPoint(e.clientX, e.clientY) : { offsetNode: chosen!.startContainer, offset: chosen!.startOffset }, node = c?.offsetNode; if (!c || !node || (e && !(node instanceof Text))) return null;
+    const all = letters(blockOf(node)); if (node instanceof Text && !all.includes(node)) return null;
+    range = document.createRange(); range.setStart(node, c.offset); // a caret can also be between two pieces of text
+    const w = wordAt(all.map((n) => n.data).join(''), all.reduce((k, n) => k + (n === node ? c.offset : range!.comparePoint(n, 0) < 0 ? n.length : 0), 0)); if (!w) return null;
+    let n = 0;
     for (const t of all) { if (w[0] >= n && w[0] < n + t.length) range.setStart(t, w[0] - n); if (w[1] > n && w[1] <= n + t.length) range.setEnd(t, w[1] - n); n += t.length; }
   }
   const root = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement!, part = letters(root).filter((t) => range!.intersectsNode(t)).map((t) => ({ t, a: t === range!.startContainer ? range!.startOffset : 0, z: t === range!.endContainer ? range!.endOffset : t.length })).filter((x) => x.z > x.a);
   if (!part.length) return null;
-  const from = place(part[0].t, part[0].a), last = part.at(-1)!, to = place(last.t, last.z), rects = [...range.getClientRects()], spot = make(sel && !sel.isCollapsed && sel.rangeCount && range === sel.getRangeAt(0) ? sel.toString() : part.map((x) => x.t.data.slice(x.a, x.z)).join(''), [...new Set(part.map((x) => blockOf(x.t)))].map(words).join('\n'), rects.find(inside) ?? range.getBoundingClientRect());
+  const from = place(part[0].t, part[0].a), last = part.at(-1)!, to = place(last.t, last.z), rects = [...range.getClientRects()], spot = make(range === chosen ? sel!.toString() : part.map((x) => x.t.data.slice(x.a, x.z)).join(''), [...new Set(part.map((x) => blockOf(x.t)))].map(words).join('\n'), rects.find(inside) ?? range.getBoundingClientRect());
   const note = el.closest('.why-note'); // an explanation has lines of its own, and they can be explained too
   if (spot && line?.contains(root) && (!note || note.contains(line))) { const all = letters(line), i = all.indexOf(part[0].t); return { ...spot, field: { of: line.dataset.field!, nth: nthOf(all.map((n) => n.data).join(''), spot.text, all.slice(0, i).map((n) => n.data).join('') + part[0].t.data.slice(0, part[0].a)) } }; }
   return spot && (!line && !el.closest('.field, .why-note, .speech > b') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
@@ -61,26 +67,37 @@ function spotAt(e: MouseEvent): Spot | null {
 
 let spot: Spot | null = null;
 type What = 'define' | 'add' | 'why';
-const card = new Cell<{ what: What; s: Spot } | null>(null);
+interface Card { what: What; s: Spot; /** Where the keyboard goes back to. */ back?: HTMLElement }
+/** One of each kind: a look at a definition does not close the note that somebody is writing. */
+const cards = new Cell<Card[]>([]), put = (c: Card, old?: Card) => cards.set([...cards.value.filter((x) => x.what !== c.what && x !== old), c]);
 export function onWord(a: WordAction) {
   const s = spot; if (!s) return;
-  if (typeof a === 'object') { if (s.typo) correct(s.typo, a.spell); } else if (a === 'learn') { if (s.typo) learn(s.typo.dataset.word!); } else if (a === 'fix') { if (s.mistake) correct(s.mistake); } else if (a === 'explain') explain(s); else card.set({ what: a, s });
+  if (typeof a === 'object') { if (s.typo) correct(s.typo, a.spell); } else if (a === 'learn') { if (s.typo) learn(s.typo.dataset.word!); } else if (a === 'fix') { if (s.mistake) correct(s.mistake); } else if (a === 'explain') explain(s); else put({ what: a, s });
 }
 document.addEventListener('contextmenu', (e) => { if (e.defaultPrevented) return; spot = spotAt(e); bridge.point(spot && { text: spot.text, word: spot.word, fix: spot.mistake?.dataset.fix, typo: spot.typo?.dataset.word, inText: !!(spot.from || spot.field) }); });
+// Before the texts and the reader see it: these keys can be theirs too.
+window.addEventListener('keydown', (e) => {
+  const keys = prefs.value.whyKey ?? WHY_KEY; if (keysOf(e) !== keys || document.querySelector('dialog:modal')) return;
+  e.preventDefault(); if (e.repeat || (e.target as Element).closest?.('.write')) return;
+  const s = spotAt(), sel = getSelection(), back = document.activeElement as HTMLElement; if (!s?.from && !s?.field) return toast(`Select words of the story first, then press ${keys}.`, true);
+  const open = () => put({ what: 'why', s, back });
+  // The caret goes behind the words, and the editor has to see it: whoever writes on afterwards must not replace them.
+  if (sel!.isCollapsed) open(); else { document.addEventListener('selectionchange', open, { once: true }); sel!.collapseToEnd(); }
+}, true);
 
-/** A card at some words, over the page. `stay`: somebody writes in it, so only its buttons and Escape close it. */
-export function Float({ box, label, onClose, stay, className, children }: { box: Box; label: string; onClose(): void; stay?: boolean; className?: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null), shut = useRef(onClose), { left, top, width, height } = box; shut.current = onClose;
+/** A card at some words, over the page; next to what they are `inside` of. `stay`: somebody writes in it, so only its buttons and Escape close it. */
+export function Float({ box, inside, label, onClose, stay, className, children }: { box: Box; inside?: Element; label: string; onClose(): void; stay?: boolean; className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null), shut = useRef(onClose), anchorName = `--at-${useId().replace(/\W/g, '')}`, [side] = useState(() => inside?.getBoundingClientRect()), { top, height } = box, { left, width } = side ?? box; shut.current = onClose;
   useLayoutEffect(() => { ref.current!.showPopover(); }, []);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut.current(); } else if (!stay && !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) && !ref.current?.contains(e.target as Node)) shut.current(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (e.defaultPrevented || ref.current !== [...document.querySelectorAll('.card-at:popover-open')].at(-1)) return; e.preventDefault(); e.stopPropagation(); shut.current(); } else if (!stay && !['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) && !ref.current?.contains(e.target as Node)) shut.current(); };
     // Not on `scroll`: a picture that has just loaded moves the page too.
     const wheel = (e: Event) => { if (!stay && !ref.current?.contains(e.target as Node)) shut.current(); };
     document.addEventListener('keydown', key, true); document.addEventListener('wheel', wheel, { capture: true, passive: true });
     return () => { document.removeEventListener('keydown', key, true); document.removeEventListener('wheel', wheel, true); };
   }, []);
-  return <><i style={{ position: 'fixed', left, top, width, height, pointerEvents: 'none', anchorName: '--words' } as CSSProperties} />
-    <div ref={ref} popover={stay ? 'manual' : 'auto'} className={cx('menu', 'card-at', className)} role={stay ? 'dialog' : 'group'} aria-label={label} style={{ positionAnchor: '--words' } as CSSProperties} onToggle={(e) => { if (e.newState === 'closed') shut.current(); }}>{children}</div></>;
+  return <><i style={{ position: 'fixed', left, top, width, height, pointerEvents: 'none', anchorName } as CSSProperties} />
+    <div ref={ref} popover={stay ? 'manual' : 'auto'} className={cx('menu', 'card-at', side && 'next-to', className)} role={stay ? 'dialog' : 'group'} aria-label={label} style={{ positionAnchor: anchorName } as CSSProperties} onToggle={(e) => { if (e.newState === 'closed') shut.current(); }}>{children}</div></>;
 }
 
 // ---- Definition ----
@@ -116,7 +133,8 @@ function lookUp(word: string, line: string): Promise<Entry | null> {
   known.set(key, p); p.catch(() => known.delete(key)); return p;
 }
 
-function Definition({ s }: { s: Spot }) {
+function Definition({ c }: { c: Card }) {
+  const { s } = c;
   const d = useData(), u = useUi(), n = useCell(net), hit = finder(d, u.story)(s.text).find((x) => x.from === 0 && x.to === s.text.length), sheet = hit && d.sheets.get(hit.sheet), name = !!sheet && sheet.kind !== 'term';
   const [got, setGot] = useState<(Entry & { model?: string }) | null>(), [slow, setSlow] = useState('');
   useEffect(() => {
@@ -133,7 +151,7 @@ function Definition({ s }: { s: Spot }) {
   return <><div className="define">
     {sheet && <Glance s={sheet} />}{sheet && !name && got && <hr />}
     {!name && (got ? <><h4>{got.title}</h4>{got.note && <p className="hint">{got.note}</p>}<ol>{got.list.map((x, i) => <li key={i}>{x.part && x.part !== got.list[i - 1]?.part && <em>{x.part}</em>}{x.text}</li>)}</ol><small>{got.model ? `Written by ${got.model} on your server. It can be wrong.` : 'Wiktionary'}</small></> : got === undefined ? <p className="hint" role="status">{slow || (sheet ? '' : `Looking up “${s.text}”…`)}</p> : !sheet && <p className="hint">{prefs.value.noLookup && !n.ai.explain ? 'Looking words up is off in your settings.' : `No definition found for “${s.text}”.`}</p>)}</div><hr />
-    {sheet && <OpenIt s={sheet} />}<Item icon={MessageCircleQuestion} onClick={() => explain(s)}>What does it mean here?</Item>{!sheet && <Item icon={BookA} onClick={() => card.set({ what: 'add', s })}>Add definition…</Item>}</>;
+    {sheet && <OpenIt s={sheet} />}<Item icon={MessageCircleQuestion} onClick={() => explain(s)}>What does it mean here?</Item>{!sheet && <Item icon={BookA} onClick={() => put({ what: 'add', s }, c)}>Add definition…</Item>}</>;
 }
 
 // ---- What the team adds ----
@@ -167,7 +185,9 @@ function AddWhy({ s, close }: { s: Spot; close(): void }) {
 }
 
 export function WordCard() {
-  const c = useCell(card); if (!c) return null;
-  const { what, s } = c, close = () => { if (card.value === c) card.set(null); };
-  return <Float key={what + s.box.left + s.box.top + s.text} box={s.box} label={what === 'define' ? `Definition of ${s.text}` : what === 'add' ? 'Add a definition' : 'Add an explanatory side note'} stay={what !== 'define'} onClose={close}>{what === 'define' ? <Definition s={s} /> : what === 'add' ? <AddDefinition s={s} close={close} /> : <AddWhy s={s} close={close} />}</Float>;
+  return <>{useCell(cards).map((c) => <One key={c.what} c={c} />)}</>;
+}
+function One({ c }: { c: Card }) {
+  const { what, s } = c, close = () => { if (!cards.value.includes(c)) return; cards.set(cards.value.filter((x) => x !== c)); c.back?.focus({ preventScroll: true }); };
+  return <Float key={what + s.box.left + s.box.top + s.text} box={s.box} inside={s.inside} label={what === 'define' ? `Definition of ${s.text}` : what === 'add' ? 'Add a definition' : 'Add an explanatory side note'} stay={what !== 'define'} onClose={close}>{what === 'define' ? <Definition c={c} /> : what === 'add' ? <AddDefinition s={s} close={close} /> : <AddWhy s={s} close={close} />}</Float>;
 }

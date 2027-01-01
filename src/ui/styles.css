@@ -3,7 +3,7 @@
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f3f3f5, #17161b); --panel: light-dark(#ffffff, #1f1e25); --raise: light-dark(#f0eff3, #2a2932); --ink: light-dark(#1d1b22, #eceaf1); --soft: light-dark(#5b5865, #aaa6b6); --faint: light-dark(#797585, #8b8798); --line: light-dark(#e2e1e8, #34323d);
-  --thread: light-dark(#d2402b, #ff7059); --thread-soft: light-dark(#d2402b22, #ff705930); --good: light-dark(#2f8050, #6cc58e); --wait: light-dark(#a8720c, #e5b04f);
+  --thread: light-dark(#d2402b, #ff7059); --thread-soft: light-dark(#d2402b22, #ff705930); --good: light-dark(#2f8050, #6cc58e); --wait: light-dark(#a8720c, #e5b04f); --told: color-mix(in srgb, var(--wait), transparent 74%); --word: light-dark(#1c6fd6, #7db5ff);
   --lift: 0 1px 2px light-dark(#1d1b2214, #0006), 0 6px 20px light-dark(#1d1b2212, #0005); --high: 0 2px 6px light-dark(#1d1b2218, #0007), 0 18px 50px light-dark(#1d1b2230, #000a);
   --ui: 'Instrument Sans Variable', 'Segoe UI', sans-serif; --text: 'Literata Variable', Georgia, serif;
   --paper: var(--raise); --tone: var(--faint);
@@ -220,6 +220,8 @@ p.quote::before { content: '“'; } p.quote::after { content: '”'; }
 .menu .link-form { width: 260px; padding: 6px 4px 4px; }
 /* A card at some words: a definition, a correction, something to write. */
 .card-at { width: 340px; max-height: min(480px, 74vh); }
+/* Next to the note or the card that the words are in: it has to stay readable. */
+.card-at.next-to { width: 300px; margin: 0 8px; top: anchor(top); left: anchor(right); position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block, --low, --corner; }
 .define { padding: 7px 9px 8px; display: flex; flex-direction: column; gap: 6px; }
 .define:empty, .define:empty + hr { display: none; }
 .define .glance { padding: 0; }
@@ -251,7 +253,8 @@ p.quote::before { content: '“'; } p.quote::after { content: '”'; }
 .has .taught { display: inline-flex; align-items: center; gap: 5px; vertical-align: -2px; }
 .then .tag svg { flex: none; }
 .has li { padding: 3px 0; }
-.has li span { color: var(--soft); margin-left: 8px; }
+.has li > span { color: var(--soft); margin-left: 8px; }
+.read.has-shot .has li > span { color: inherit; opacity: 0.85; }
 .about .has > div { grid-template-columns: minmax(0, 1fr) 28px; gap: 0 4px; padding: 5px 0 5px 10px; }
 .about .has .effect { grid-column: 1; }
 .about .has .icon { grid-column: 2; grid-row: 1 / 3; }
@@ -480,12 +483,13 @@ svg.bead.end { color: var(--ink); }
 .named { cursor: pointer; text-decoration: underline dotted 1px color-mix(in srgb, currentColor, transparent 55%); text-underline-offset: 0.24em; border-radius: 4px; }
 .named:hover { background: color-mix(in srgb, currentColor, transparent 91%); text-decoration: underline solid 1px color-mix(in srgb, currentColor, transparent 40%); }
 .prose a .named { all: unset; }
-/* What the checker found. Its color says which kind; the red of Chromium stays for what only the dictionary knows. */
+/* A wave is something to correct: red for spelling, blue for grammar and wording. A filled background is something that the team says about the words. */
 .typo { text-decoration: underline wavy 1px #e5484d; text-underline-offset: 0.22em; text-decoration-skip-ink: none; }
-.explained { border-bottom: 2px dotted var(--wait); cursor: pointer; }
-.mistake { cursor: pointer; text-decoration: underline wavy 1.5px var(--wait); text-underline-offset: 0.2em; text-decoration-skip-ink: none; border-radius: 4px; }
+.explained { background: var(--told); border-radius: 3px; cursor: pointer; }
+.mistake { cursor: pointer; text-decoration: underline wavy 1.5px var(--word); text-underline-offset: 0.2em; text-decoration-skip-ink: none; border-radius: 4px; }
 .mistake.spelling { text-decoration-color: var(--thread); }
-.mistake:hover { background: color-mix(in srgb, var(--wait), transparent 85%); }
+.mistake:hover { background: color-mix(in srgb, var(--word), transparent 85%); }
+.mistake.spelling:hover { background: var(--thread-soft); }
 .proofing { width: auto !important; min-width: 28px; padding: 0 6px; gap: 4px; grid-auto-flow: column; }
 .proofing small { font-size: 12px; font-variant-numeric: tabular-nums; }
 .proofing.busy svg { animation: reading 1.4s ease-in-out infinite alternate; }
@@ -525,6 +529,32 @@ figure:hover > .float, figure:focus-within > .float, .pin .float { opacity: 1; }
 .gallery figure > button { display: block; width: 100%; border-radius: 10px; overflow: hidden; cursor: zoom-in; }
 .gallery .pic { height: 100%; }
 .gallery figcaption { font-size: 12.5px; color: var(--soft); margin-top: 5px; }
+.finds { display: flex; flex-direction: column; gap: 10px; }
+.films { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px 14px; margin-bottom: 6px; }
+.inspire { min-width: 0; }
+.screen { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #17151c; }
+.screen .pic, .screen iframe { display: block; width: 100%; height: 100%; border: 0; object-fit: cover; }
+.screen > .play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #000a; color: #fff; }
+button.screen:hover > .play { background: var(--thread); }
+.screen > small { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 2px 7px; border-radius: 6px; background: #000b; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+.inspire figcaption { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.inspire figcaption > svg { flex: none; color: var(--soft); }
+.inspire figcaption > .field { flex: 1; min-width: 0; }
+.inspire figcaption > a { min-width: 0; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+.shown .inspire:not(.film) figcaption { min-height: 24px; }
+.inspire figcaption > a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.inspire figcaption small { margin-left: 8px; color: var(--soft); font-size: 12.5px; }
+.inspire .icon { width: 28px; height: 28px; }
+.refused { margin-top: 6px; font-size: 13px; color: var(--soft); }
+.refused a { color: var(--ink); text-decoration: underline; text-underline-offset: 0.2em; }
+.inspire.film figcaption { flex-wrap: wrap; gap: 2px 8px; margin-top: 6px; }
+.inspire.film figcaption > .field { flex-basis: 100%; }
+.inspire.film .line { gap: 2px; margin-left: -2px; }
+input.moment:not([type='checkbox']) { width: 62px; height: 28px; padding: 0 7px; margin-right: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.say-it .finds, .lobby .finds { margin-top: 26px; font-size: 15px; }
+.say-it .films, .lobby .films { display: flex; gap: 14px; overflow-x: auto; }
+.say-it .films .inspire, .lobby .films .inspire { flex: 0 0 min(300px, 100%); }
+.read.has-shot:is(.title, .section, .chapter) .inspire :is(figcaption :is(small, svg), .refused, .refused a), .lobby .inspire :is(figcaption :is(small, svg), .refused, .refused a) { color: inherit; opacity: 0.8; }
 .drop { display: flex; align-items: center; gap: 12px; width: 100%; padding: 22px; border-radius: 12px; border: 2px dashed var(--line); color: var(--soft); }
 .drop:hover { border-color: var(--faint); }
 .drop-here { position: absolute; inset: 10px; display: grid; align-items: end; justify-items: center; padding: 24px; border: 3px dashed var(--thread); border-radius: 14px; pointer-events: none; font-weight: 600; z-index: 9; }

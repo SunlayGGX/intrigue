@@ -40,7 +40,7 @@ export class Media {
 /** Every file the stories use. */
 export function mediaIn(doc: Y.Doc): Set<string> {
   const out = new Set<string>();
-  for (const p of table(doc, 'pins').values()) { const f = p.get('file'); if (!p.get('gone') && isMedia(f)) out.add(f); }
+  for (const t of ['pins', 'inspirations'] as const) for (const p of table(doc, t).values()) { const f = p.get('file'); if (!p.get('gone') && isMedia(f)) out.add(f); }
   for (const t of TEXTS) for (const id of table(doc, t).keys()) for (const f of bodyOf(doc, t, id)?.toString().match(ANY) ?? []) out.add(f);
   return out;
 }

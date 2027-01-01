@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { MODELS, promptFor, type Asks, type Duty, type Model } from '../core/assistant.ts';
+import { MODELS, promptFor, secondReading, type Asks, type Duty, type Model, type Prompt } from '../core/assistant.ts';
 
 const ENGINE = { version: 'b13852', url: 'https://github.com/ggml-org/llama.cpp/releases/download/b13852/llama-b13852-bin-win-vulkan-x64.zip', sha: 'be9ab01bd55391629e8632b16af314a043e6b228c8ede02118f3bea07b31cdf9', size: 29e6 };
 type Get = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
@@ -83,7 +83,7 @@ export class Engine {
       // Two questions at a time share the memory; after ten quiet minutes the model leaves it until the next one.
       const args = [...first, '-m', this.file(m), '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--no-slots', '--offline', '--cache-ram', '0', '--sleep-idle-seconds', '600', '-c', '32768', '-np', '2', '--kv-unified', '--reasoning', 'off'];
       const p = spawn(exe, args, { stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: key } });
-      const again = this.running.get(m.id); if (again) { p.kill(); return again; }
+      const again = this.running.get(m.id); if (again) { p.kill(); await again.ready; return again; }
       const gone = new Promise<never>((_ok, fail) => { const f = () => { if (this.running.get(m.id)?.p === p) this.running.delete(m.id); fail(new Error(`${m.name} could not start on the server. It may need more memory than there is: pick a smaller one in the settings.`)); }; p.once('exit', f); p.once('error', f); });
       const up = (async () => { for (let i = 0; i < 1200; i++) { if (await new Promise((ok) => http.get({ host: '127.0.0.1', port, path: '/health', agent: false }, (x) => { x.resume(); ok(x.statusCode === 200); }).on('error', () => ok(false)))) return; await new Promise((ok) => setTimeout(ok, 250)); } p.kill(); throw new Error('The model takes too long to start on the server.'); })();
       gone.catch(() => {}); up.catch(() => {});
@@ -95,23 +95,28 @@ export class Engine {
   /** Asks the model; gives the answer in pieces, as it is written. Leaving the loop, or `signal`, stops the model. */
   async *ask<D extends keyof Asks>(kind: D, ask: Asks[D], signal: AbortSignal): AsyncGenerator<string> {
     const duty: Duty = kind === 'check' ? 'check' : 'explain', m = this.at(duty); if (!m) throw new Error('The server has no model for this. Pick one in its settings.');
-    const { messages, schema, most } = promptFor(kind, ask), same = crypto.createHash('sha256').update(m.id + JSON.stringify(messages)).digest('hex'), known = kind === 'check' ? this.checked.get(same) : undefined;
+    const prompt = promptFor(kind, ask), same = crypto.createHash('sha256').update(m.id + JSON.stringify(prompt.messages)).digest('hex'), known = kind === 'check' ? this.checked.get(same) : undefined;
     if (known !== undefined) { yield known; return; }
     if (this.waiting >= 30) throw new Error('The server has too much to do. Try again in a minute.');
     this.waiting++;
     try {
-      const body = JSON.stringify({ messages, max_tokens: most, stream: true, ...(schema ? { temperature: 0, response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : { temperature: 0.6, top_p: 0.95, top_k: 64 }) });
-      const post = async () => { const r = await this.start(m); signal.throwIfAborted(); return new Promise<http.IncomingMessage>((ok, fail) => { http.request({ host: '127.0.0.1', port: r.port, method: 'POST', path: '/v1/chat/completions', agent: false, signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${r.key}` } }, ok).on('error', fail).end(body); }); };
-      // A model that crashed since the last question starts again, once.
-      const res = await post().catch(async (e: NodeJS.ErrnoException) => { if (!['ECONNREFUSED', 'ECONNRESET'].includes(e.code ?? '') || signal.aborted) throw e; await this.quit(m.id); return post(); });
-      if (res.statusCode !== 200) { res.resume(); throw new Error(`The model on the server refused the question (${res.statusCode}).`); }
-      let rest = '', all = '', whole = false; res.setEncoding('utf8');
-      for await (const part of res) {
-        const lines = (rest + part).split('\n'); rest = lines.pop()!;
-        for (const l of lines) { if (!l.startsWith('data: ')) continue; if (l.startsWith('data: [DONE]')) { whole = true; continue; } const x = JSON.parse(l.slice(6)) as { choices?: { delta?: { content?: string } }[] }, t = x.choices?.[0]?.delta?.content; if (t) { all += t; if (!schema) yield t; } }
-      }
-      if (!whole) throw new Error('The model on the server stopped in the middle of its answer.');
-      if (schema) { this.checked.set(same, all); if (this.checked.size > 2000) this.checked.delete(this.checked.keys().next().value!); yield all; }
+      if (!prompt.schema) { yield* this.say(m, prompt, signal); return; }
+      const whole = async (p: Prompt) => { let s = ''; for await (const t of this.say(m, p, signal)) s += t; return s; };
+      let all = await whole(prompt); const again = secondReading((ask as Asks['check']).text.slice(0, 6000), all); if (again) all = again.keep(await whole(again.prompt));
+      this.checked.set(same, all); if (this.checked.size > 2000) this.checked.delete(this.checked.keys().next().value!); yield all;
     } finally { this.waiting--; }
+  }
+  private async *say(m: Model, { messages, schema, most }: Prompt, signal: AbortSignal): AsyncGenerator<string> {
+    const body = JSON.stringify({ messages, max_tokens: most, stream: true, ...(schema ? { temperature: 0, response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : { temperature: 0.6, top_p: 0.95, top_k: 64 }) });
+    const post = async () => { const r = await this.start(m); signal.throwIfAborted(); return new Promise<http.IncomingMessage>((ok, fail) => { http.request({ host: '127.0.0.1', port: r.port, method: 'POST', path: '/v1/chat/completions', agent: false, signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${r.key}` } }, ok).on('error', fail).end(body); }); };
+    // A model that crashed since the last question starts again, once.
+    const res = await post().catch(async (e: NodeJS.ErrnoException) => { if (!['ECONNREFUSED', 'ECONNRESET'].includes(e.code ?? '') || signal.aborted) throw e; await this.quit(m.id); return post(); });
+    if (res.statusCode !== 200) { res.resume(); throw new Error(`The model on the server refused the question (${res.statusCode}).`); }
+    let rest = '', whole = false; res.setEncoding('utf8');
+    for await (const part of res) {
+      const lines = (rest + part).split('\n'); rest = lines.pop()!;
+      for (const l of lines) { if (!l.startsWith('data: ')) continue; if (l.startsWith('data: [DONE]')) { whole = true; continue; } const x = JSON.parse(l.slice(6)) as { choices?: { delta?: { content?: string } }[] }, t = x.choices?.[0]?.delta?.content; if (t) yield t; }
+    }
+    if (!whole) throw new Error('The model on the server stopped in the middle of its answer.');
   }
 }

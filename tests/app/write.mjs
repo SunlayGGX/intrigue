@@ -58,10 +58,10 @@ await step('a name in the text opens a card, also by a pseudonym', async () => {
   await p.fill('.page > .title', 'Dock'); await page('Second boat'); must(await found() === 'Mira,Ghost', `after a new name: ${await found()}`); await p.keyboard.press('Control+z'); await p.waitForTimeout(200); await page('Second boat'); must(await found() === 'Mira,pier,Ghost', `after undo: ${await found()}`);
   await p.click('.page .tiptap'); await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.type('/Ghost: Boo.'); await p.waitForTimeout(1500); must(!(await p.$('.who.ask')), 'asks for somebody who is there under another name');
 });
-await step('a new scene goes on at the tension of the one before it, also in a new section', async () => {
-  const hot = () => p.waitForFunction(() => document.querySelectorAll('.side .heat .on').length === 5 && document.querySelector('.outline .row.on .bead')); // the third boat was set to the highest one
+await step('a new scene goes on at the tension and in the location of the one before it, also in a new section', async () => {
+  const hot = () => p.waitForFunction(() => document.querySelectorAll('.side .heat .on').length === 5 && document.querySelector('.outline .row.on .bead') && document.querySelector('.page .title').textContent !== 'Third boat' && document.querySelector('.page .facts').textContent.includes('Pier')); // the third boat was set to the highest one
   await p.click('.outline-list .row.scene:has-text("Third boat")', { button: 'right' }); await p.click('.menu:popover-open >> text=Add a scene after it'); await p.click('.side >> text=About'); await hot();
-  await p.click('.outline >> text=Section >> visible=true'); await p.waitForTimeout(200); await p.click('.page >> .btn:has-text("Scene")').catch(() => {}); await p.waitForTimeout(200); await hot(); await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
+  await p.click('.outline >> text=Section >> visible=true'); await p.waitForTimeout(200); await p.click('.page >> .btn:has-text("Scene")').catch(() => {}); await p.waitForTimeout(200); await hot(); for (let i = 0; i < 3; i++) await p.keyboard.press('Control+z'); await p.waitForTimeout(200);
 });
 await step('what the player learns, and whether a tutorial teaches it', async () => {
   await page('Second boat'); await p.click('.page >> text=What does the player learn?'); await p.keyboard.type('Row a boat'); await p.click('.page .learn .check input'); await p.click('.page .learn .field'); await p.keyboard.press('Enter'); await p.keyboard.type('Read the tide'); await shot('w16 learns');

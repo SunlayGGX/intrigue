@@ -14,7 +14,7 @@ const bridge: Bridge = {
   addFile: async (f) => { const path = webUtils.getPathForFile(f); return call('add-file', path ? { path } : { bytes: new Uint8Array(await f.arrayBuffer()), ext: (f.name.split('.').pop() || f.type.split('/').pop() || '').toLowerCase() }); },
   server: (p) => call('server', p), saveNow: () => call('save-now'), newKey: () => call('new-key'), openFolder: () => call('open-folder'),
   ask: (id, kind, ask, on) => { if (on) heard.set(id, on); return call('ask', id, kind, ask).finally(() => heard.delete(id)); }, hush: (id) => ipcRenderer.send('hush', id),
-  assistant: (p) => call('assistant', p), lookUp: (word, french) => call('look-up', word, french), misspelled: (l) => call('misspelled', l), point: (p) => { ipcRenderer.sendSync('point', p); },
+  assistant: (p) => call('assistant', p), lookUp: (word, french) => call('look-up', word, french), video: (id) => call('video', id), misspelled: (l) => call('misspelled', l), point: (p) => { ipcRenderer.sendSync('point', p); },
   join: (p) => call('join', p), leave: () => call('leave'),
   checkUpdate: () => call('check-update'), installUpdate: (on) => { progress = on; return call('install-update'); },
   other: (x) => ipcRenderer.send('other', x),

@@ -41,11 +41,16 @@ test('a large download goes on where it stopped, and only the exact file is kept
 
 test('the model starts when it is asked, answers in pieces, and remembers a text it has checked', async () => {
   const e = engine('one', 'gemma-4-12b'); await assert.rejects(all_(e.ask('check', { text: 'x', names: [] }, never)), /no model/); e.use = { check: 'gemma-4-12b', explain: 'gemma-4-12b' };
-  const before = asked().length, one = await all_(e.ask('check', { text: 'He goed home tehn.', names: ['Noor'] }, never)); assert.deepEqual(JSON.parse(one).mistakes.map((m: { fix: string }) => m.fix), ['then', 'went']);
-  assert.equal(await all_(e.ask('check', { text: 'He goed home tehn.', names: ['Noor'] }, never)), one); assert.equal(asked().length, before + 1, 'the second answer came from memory');
+  const before = asked().length, one = await all_(e.ask('check', { text: 'He goed home tehn, slowly.', names: ['Noor'] }, never)); assert.deepEqual(JSON.parse(one).mistakes.map((m: { fix: string }) => m.fix), ['then', 'went']);
+  assert.equal(await all_(e.ask('check', { text: 'He goed home tehn, slowly.', names: ['Noor'] }, never)), one); assert.equal(asked().length, before + 2, 'read twice, then answered from memory'); await all_(e.ask('check', { text: 'Home tehn.', names: [] }, never)); assert.equal(asked().length, before + 3, 'spelling is not read twice');
   const parts: string[] = []; for await (const p of e.ask('explain', { context: 'c', quote: 'lever', line: 'the lever', turns: [{ me: false, text: 'a' }, { me: true, text: 'why?' }] }, never)) parts.push(p); assert.ok(parts.length > 5); assert.match(parts.join(''), /Asked 2 times/);
   await assert.rejects(all_(e.ask('explain', { context: '', quote: 'die now', line: 'die now', turns: [] }, never))); await new Promise((r) => setTimeout(r, 100)); assert.match(await all_(e.ask('define', { word: 'pylon', line: '' }, never)), /^\[noun\]/); // it comes back after a crash
   await e.remove('gemma-4-12b'); assert.ok(!e.has('gemma-4-12b')); assert.equal(e.at('check'), undefined);
+});
+
+test('two questions while the model is still starting: both get an answer, from one model', async () => {
+  const e = engine('both', 'gemma-4-12b'); e.use = { check: 'gemma-4-12b', explain: 'gemma-4-12b' };
+  const [one, two] = await Promise.all([all_(e.ask('check', { text: 'He goed.', names: [] }, never)), all_(e.ask('define', { word: 'pylon', line: '' }, never))]); assert.match(one, /went/); assert.match(two, /^\[noun\]/);
 });
 
 test('clients ask the server, hear which models it has, and stop what they do not want any more', async () => {

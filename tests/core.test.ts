@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
-import { contextFor, languageOf, readMistakes } from '../src/core/assistant.ts';
+import { contextFor, languageOf, readMistakes, secondReading } from '../src/core/assistant.ts';
 import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
+import { WHY_KEY, keysOf, keysProblem } from '../src/core/keys.ts';
+import { clock, partOf, readLink, seconds } from '../src/core/links.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, isLive, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
 import { called, finder, fullName } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
@@ -252,6 +254,8 @@ test('the answers of the checker are placed in the text, and nonsense is left ou
   assert.deepEqual(cut('Mira c’est perdue.', say(["c'est", "s'est"])), [['c’est', 's’est', 5]], 'the apostrophe of the text stays');
   assert.deepEqual(cut('The ingots go.', say(['go', 'goes'])), [['go', 'goes', 11]], 'never inside a word');
   assert.deepEqual(cut('Zorblat are here.', say(['Zorblat', 'Robert'], ['Zorblat are', 'Zorblat is'], ['missing', 'x'], ['here', 'here']), [{ from: 0, to: 7, sheet: 'z' }]), [['are', 'is', 8]], 'names stay, absent and equal words are nothing');
+  for (const [t, a, b] of [['They meet at the end of the first week.', 'at the end of the first week', 'in the first week'], ['At dawn on the last day, she left.', 'At dawn on the last day', 'On the last day'], ['Il revient au matin du dernier jour.', 'au matin du dernier jour', 'le dernier jour'], ['An old wooden door creaks.', 'old wooden door', 'wooden door'], ['She left. Nobody saw it.', 'Nobody', '']]) assert.deepEqual(cut(t, say([a, b])), [], `“${b}” does not say “${a}”`);
+  for (const [t, a, b] of [['The the door opens.', 'The the', 'The'], ['They play foot ball.', 'foot ball', 'football'], ['She is more taller now.', 'more taller', 'taller'], ['He did went home.', 'did went', 'went'], ['Il a était parti.', 'a était', 'était'], ['He would of told her.', 'would of', 'would have'], ['It is thier boat.', 'thier', 'their'], ['She goed.', 'goed', 'went'], ['Il es nest pas venu.', 'es nest', "n'est"]]) assert.equal(cut(t, say([a, b])).length, 1, `“${a}” to “${b}” is a correction`);
   assert.deepEqual(cut('A b.', 'not json'), []); assert.deepEqual(cut('A b.', '{"mistakes":[{"quote":3},null]}'.replace(',null', '')), []);
 });
 test('an explanation is tied to its words, through formats and over several paragraphs', () => {
@@ -291,4 +295,31 @@ test('the words of a line, for a dictionary and for a side note', () => {
   assert.deepEqual(wordsOf('L’école d\'Ana, isn’t it? See www.x.org/abc or a@b.com, Mira’s 3rd café: a-b').map((w) => w.word), ['école', 'Ana', "isn't", 'it', 'See', 'or', 'Mira', 'café']);
   const line = 'No, no means\nno.'; assert.deepEqual(locate(line, 'no', 0), [4, 6]); assert.deepEqual(locate(line, 'no', 1), [13, 15]); assert.deepEqual(locate(line, 'no', 9), [13, 15]); assert.deepEqual(locate(line, 'means no', 0), [7, 15]); assert.equal(locate(line, 'yes'), null); assert.equal(locate(line, ' '), null);
   assert.equal(nthOf(line, 'no', 'No, '), 0); assert.equal(nthOf(line, 'no', 'No, no means'), 1);
+});
+
+test('the keys of a shortcut: read, and refused if they type something or are in use', () => {
+  const keys = (key: string, mods = '', code = '') => keysOf({ key, code, ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: false });
+  assert.deepEqual([keys('e', 'c'), keys('E', 'c'), keys('M', 'cs'), keys('&', 'cs', 'Digit7'), keys('F4'), keys('Control', 'c')], [WHY_KEY, WHY_KEY, 'Ctrl+Shift+M', 'Ctrl+Shift+7', 'F4', '']);
+  for (const k of [WHY_KEY, 'Ctrl+Shift+M', 'Alt+N', 'F4', 'Shift+F2', 'Ctrl+É', 'Ctrl++']) assert.equal(keysProblem(k), '', k);
+  for (const k of ['E', 'Shift+E', '€', 'Ctrl+Enter', 'Ctrl+Dead', 'Ctrl+ ', 'Ctrl+S', 'Ctrl+Shift+7', 'Ctrl+1', 'F11', 'Alt+F4']) assert.notEqual(keysProblem(k), '', k);
+});
+
+test('the second reading: asks about grammar and wording only, and leaves out what is no mistake', () => {
+  const text = 'He goed up the the old stairs tehn.', first = { mistakes: [{ quote: 'goed up', fix: 'went up', why: '', kind: 'grammar' }, { quote: 'old stairs', fix: 'ancient stairs', why: '', kind: 'vocabulary' }, { quote: 'tehn', fix: 'then', why: '', kind: 'spelling' }, { quote: 'nowhere', fix: 'x', why: '', kind: 'grammar' }] }, two = secondReading(text, JSON.stringify(first))!, asked = two.prompt.messages[1].content;
+  assert.ok(asked.includes('1. The writer: He goed') && asked.includes('Corrected: He went up the the old stairs tehn.') && asked.includes('2. ') && !asked.includes('3. ')); assert.deepEqual(JSON.parse(two.keep('{"verdicts":[{"number":1,"why":"","mistake":true},{"number":2,"why":"","mistake":false},{"number":9,"why":"","mistake":false}]}')).mistakes.map((m: { fix: string }) => m.fix), ['went up', 'then', 'x']);
+  assert.equal(two.keep('cut off'), JSON.stringify(first), 'no decision: everything stays'); assert.equal(secondReading(text, JSON.stringify({ mistakes: [first.mistakes[2]] })), null); assert.equal(secondReading(text, 'x'), null);
+});
+
+test('a link: what people paste, the videos in it, and the part to play', () => {
+  const v = 'aqz-KE-bpKQ', same = `https://www.youtube.com/watch?v=${v}`; for (const s of [same, `youtube.com/watch?list=x&v=${v}`, `https://youtu.be/${v}?si=abc`, `https://m.youtube.com/shorts/${v}`, `https://www.youtube.com/live/${v}`, `https://www.youtube-nocookie.com/embed/${v}`]) assert.deepEqual([readLink(s)?.video, readLink(s)?.url], [v, same], s);
+  assert.deepEqual([readLink(`https://youtu.be/${v}?t=1m20s`)?.from, readLink(`${same}&t=80`)?.from, readLink(`https://www.youtube.com/embed/${v}?start=5&end=9`)?.to], [80, 80, 9]);
+  assert.deepEqual([readLink('example.com/boats/')?.url, readLink('example.com/boats/')?.short, readLink('https://vimeo.com/76979871')?.video, readLink('https://www.youtube.com/@Blender')?.video, readLink('localhost.example:8080/a')?.url], ['https://example.com/boats/', 'example.com/boats', undefined, undefined, 'https://localhost.example:8080/a']);
+  for (const s of ['', 'boats', 'two boats.com', 'javascript:alert(1)', 'file:///C:/x.html', 'app://media/x.png', 'https://me:secret@example.com', 'data:text/html,x']) assert.equal(readLink(s), null, s);
+  assert.deepEqual(['80', '1:20', '1:02:03', '90:00', '1m20s', '2h', ' 0:05 '].map(seconds), [80, 80, 3723, 5400, 80, 7200, 5]); for (const s of ['', 'x', '1:75', '-3', '1.5']) assert.equal(seconds(s), null, s); assert.deepEqual([5, 80, 3723].map(clock), ['0:05', '1:20', '1:02:03']);
+  assert.deepEqual([partOf({}), partOf({ from: 9, to: 4 }), partOf({ from: 4, to: 9 })], [{ from: 0, to: 0 }, { from: 9, to: 0 }, { from: 4, to: 9 }]);
+});
+
+test('inspirations: in order on their page, found by the search, and their pictures travel', () => {
+  const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), file = `${'a'.repeat(32)}.jpg`, put = (label: string, ord: number, more = {}) => insert(d, 'inspirations', { story, on: story, url: 'https://example.com/old-boats', label, ord, by: 'A', at: 1, ...more }); put('Fog over a lake', 2, { file }); put('', 1); const gone = put('Gone', 3, { file: `${'b'.repeat(32)}.jpg` }); patch(d, 'inspirations', gone, { gone: 1 });
+  assert.deepEqual(inspirationsOf(readAll(d), story).map((x) => x.label), ['', 'Fog over a lake']); assert.deepEqual([...mediaIn(d)], [file]); for (const q of ['fog lake', 'old-boats']) assert.equal(search(readAll(d), q, () => '', story)[0]?.id, story, q);
 });

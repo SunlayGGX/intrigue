@@ -1,7 +1,8 @@
 // Search, settings, conflicts, deleted pages, tentpoles, and the first minutes with the app.
 import { COLORS } from '../core/bridge.ts';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BookA, BookMarked, Check, CircleQuestionMark, Copy, CornerDownRight, FileText, FolderOpen, Hourglass, Image, Layers, Lightbulb, MapPin, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react';
+import { WHY_KEY, keysOf, keysProblem } from '../core/keys.ts';
 import type { Json } from '../core/merge.ts';
 import { PAGES, STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data } from '../core/model.ts';
 import { search, type Hit, type HitKind } from '../core/search.ts';
@@ -79,6 +80,16 @@ function SecondWindow() {
   const p = useCell(prefs);
   return <section><h3>Second window</h3><label className="check"><input type="checkbox" checked={!!p.second} onChange={(e) => setPrefs({ second: e.target.checked })} />Show characters, locations, words and side notes in a second window</label><p className="hint">Good with two screens. A click on a name in the side list shows it there, to read, and your scene stays where it is. Double-click to open its page here.</p></section>;
 }
+function Keys() {
+  const p = useCell(prefs), keys = p.whyKey ?? WHY_KEY, [on, setOn] = useState(false), [bad, setBad] = useState('');
+  const press = (e: KeyboardEvent) => {
+    if (!on || e.key === 'Tab') return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return;
+    if (e.key === 'Escape') { setOn(false); setBad(''); return; }
+    const k = keysOf(e.nativeEvent), no = k && keysProblem(k); if (!k) return; setBad(no); if (!no) { setPrefs({ whyKey: k === WHY_KEY ? undefined : k }); setOn(false); }
+  };
+  return <section><h3>Keyboard</h3><div className="line-item"><span>Add an explanatory side note</span><div className="line">{p.whyKey && <button type="button" className="btn quiet" onClick={() => { setPrefs({ whyKey: undefined }); setBad(''); }}>Back to {WHY_KEY}</button>}<button type="button" className="btn" aria-label={on ? 'Press the new keys' : `Add an explanatory side note: ${keys}. Change these keys`} onClick={() => { setOn(true); setBad(''); }} onBlur={() => { setOn(false); setBad(''); }} onKeyDown={press}>{on ? 'Press the new keys…' : keys}</button></div></div>
+    {bad && <p className="bad" role="alert">{bad}</p>}<p className="hint">Select words in any text of the story, then press these keys. With nothing selected, they take the word at the cursor. Click the keys to change them.</p></section>;
+}
 function Updates() {
   const p = useCell(prefs), n = useCell(net), own = useCell(release), [s, setS] = useState<{ busy?: string; found?: { version: string; notes: string } | null; bad?: string }>({}), found = s.found ?? own, alone = !!own && found?.version === own.version && !p.byHand, server = n.role === 'server', when = server ? 'when you close this window' : 'when you close Intrigue';
   const check = () => { setS({ busy: 'Checking…' }); bridge.checkUpdate().then((found) => setS({ found }), (e: Error) => setS({ bad: e.message })); };
@@ -88,9 +99,9 @@ function Updates() {
     {s.busy ? <p className="state connecting"><i className="dot" />{s.busy}</p> : !found && <button className="btn" onClick={check}><RefreshCw size={16} />Check for updates</button>}
     <label className="check"><input type="checkbox" checked={!p.byHand} onChange={(e) => setPrefs({ byHand: !e.target.checked })} />Install updates {when}</label><p className="hint">Intrigue looks for a new version on GitHub when it starts and every few hours. Nothing of your stories is sent. If it was installed for everyone, Windows asks for permission each time.{server && ' Afterwards it goes on serving, and your team reconnects by itself.'}</p></section>;
 }
-export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You /><SecondWindow /><HelpSettings />{n.role === 'server' ? <><AssistantSettings /><ServerSettings /></> : <ClientSettings />}<Updates /></Dialog>; }
+export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You /><SecondWindow /><Keys /><HelpSettings />{n.role === 'server' ? <><AssistantSettings /><ServerSettings /></> : <ClientSettings />}<Updates /></Dialog>; }
 
-const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', titles: 'Titles', quote: 'Quote', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place' };
+const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', titles: 'Titles', quote: 'Quote', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place', url: 'Link', from: 'Start', to: 'End', loop: 'Again and again', plain: 'Only the link', file: 'Picture' };
 const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound', in: 'Here', last: 'Here, then leaves', out: 'Not here' };
 const say = (d: Data, field: string, v: unknown): string => field[0] === '@' ? WORDS[String(v)] ?? 'Nothing changes here' : v === null || v === undefined || v === '' ? 'Empty' : field === 'tutorial' ? (v ? 'With a tutorial' : 'Without a tutorial') : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job'].includes(field) && WORDS[String(v)]) || String(v);
 /** Only the blocks that differ, so that the eye finds the clash at once. */

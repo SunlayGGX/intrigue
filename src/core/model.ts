@@ -2,7 +2,7 @@
 // Rows are never removed, only marked `gone`, so that a deletion can always be undone or argued about after a merge.
 import * as Y from 'yjs';
 
-export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'sheets', 'parts', 'items', 'pins', 'comments', 'conflicts'] as const;
+export const TABLES = ['stories', 'chapters', 'sections', 'scenes', 'options', 'poles', 'sheets', 'parts', 'items', 'pins', 'inspirations', 'comments', 'conflicts'] as const;
 export type Table = (typeof TABLES)[number];
 
 interface Row { id: string; story: string; gone?: number }
@@ -50,10 +50,12 @@ export interface Pin extends Row {
   /** Place on the free board, once somebody moved it. */
   x?: number; y?: number; size?: number;
 }
+/** Something on the web that inspires a page: a link, or a video that plays in the app, from and to these seconds. */
+export interface Inspiration extends Row { on: string; url: string; label: string; ord: number; by: string; at: number; /** The picture of a video, kept with the story. */ file?: string; /** A video that is only shown as a link. */ plain?: boolean; from?: number; to?: number; loop?: boolean }
 /** What people say about a page. With `why`: not a remark but an explanation by the writers, of what is behind these words. */
 export interface Comment extends Row { why?: boolean; /** The words are not in the text of the page but in one of its lines: the row and the field, as in “id.hook”. `nth`: which time that they come there. */ field?: string; nth?: number; on: string; by: string; color: string; at: number; text: string; re?: string; quote?: string; pin?: string; done?: boolean }
 export interface Conflict extends Row { table: Table; row: string; field: string; mine: unknown; theirs: unknown; by: string; at: number }
-export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; parts: Part; items: ListItem; pins: Pin; comments: Comment; conflicts: Conflict }
+export interface Rows { stories: Story; chapters: Chapter; sections: Section; scenes: Scene; options: Option; poles: Pole; sheets: Sheet; parts: Part; items: ListItem; pins: Pin; inspirations: Inspiration; comments: Comment; conflicts: Conflict }
 export type Data = { [T in Table]: Map<string, Rows[T]> };
 
 export const JOBS: Record<Job, string> = { all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound' };
@@ -130,6 +132,7 @@ export const partsOf = (d: Data, on: string) => list(d.parts, (p) => p.on === on
 /** All the words of a page, with those of its parts. `text` gives the words of one text. */
 export const wordsOf = (d: Data, id: string, text: (id: string) => string) => [text(id), ...partsOf(d, id).map((p) => text(p.id).trim() && `${p.title}: ${text(p.id)}`)].map((s) => s.trim()).filter(Boolean).join('\n');
 export const itemsOf = (d: Data, on: string) => list(d.items, (f) => f.on === on).sort(byOrd);
+export const inspirationsOf = (d: Data, on: string) => list(d.inspirations, (x) => x.on === on).sort(byOrd);
 export const pinsOf = (d: Data, on: string) => list(d.pins, (p) => p.on === on).sort(byOrd);
 export const commentsOn = (d: Data, on: string) => list(d.comments, (c) => c.on === on && !c.why).sort((a, b) => a.at - b.at);
 const NO_WHYS: Comment[] = [], inFields = new WeakMap<Data['comments'], Map<string, Comment[]>>();

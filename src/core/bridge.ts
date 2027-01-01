@@ -17,6 +17,8 @@ export interface Prefs {
   unchecked?: boolean; ignored?: string[];
   /** Explanatory side notes are open while reading. */
   whys?: boolean;
+  /** The keys that add an explanatory side note, if they are not the usual ones. */
+  whyKey?: string;
   /** Characters, locations, words and side notes open in a second window. */
   second?: boolean;
   /** No updates by themselves: only with the button in the settings. */
@@ -55,6 +57,8 @@ export interface Bridge {
   assistant(p: { use?: Partial<Record<Duty, string>>; get?: string; cancel?: boolean; remove?: string }): Promise<void>;
   /** Looks one word up in Wiktionary: the page as it comes, or null if there is none. */
   lookUp(word: string, french: boolean): Promise<string | null>;
+  /** The title and the picture of a YouTube video. */
+  video(id: string): Promise<{ title: string; file: string }>;
   /** Those of these words that no dictionary has. */
   misspelled(words: string[]): Promise<string[]>;
   /** Before the menu of the right button opens. */

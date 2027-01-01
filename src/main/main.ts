@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import { applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { MODELS, type Asks, type Duty } from '../core/assistant.ts';
 import { COLORS, type Across, type Bridge, type Net, type Point, type Prefs, type Release, type Start, type WordAction } from '../core/bridge.ts';
+import { WHY_KEY } from '../core/keys.ts';
 import { schema } from '../core/schema.ts';
 import { certFingerprint, inviteOf, makeCertificate, readInvite, type Address } from './cert.ts';
 import { readDoc, readSafe, writeDoc, writeSafe } from './disk.ts';
@@ -146,12 +147,12 @@ function makeWindow(size: Electron.BrowserWindowConstructorOptions): BrowserWind
   w.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'F11') w.setFullScreen(!w.isFullScreen()); });
   w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) w.reload(); });
   w.webContents.on('context-menu', (_e, p) => {
-    const wc = w.webContents, at = pointed, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
+    const wc = w.webContents, at = pointed, whyKey = settings.prefs.whyKey ?? WHY_KEY, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
     if (at?.typo) items.push(...like(at.typo).map((s) => ({ label: s, click: act({ spell: s }) })), { label: `Add “${at.typo}” to the dictionary`, click: () => { learn(at.typo!); wc.send('word', 'learn'); } }, { type: 'separator' });
     if (at?.fix !== undefined) items.unshift({ label: at.fix ? `Change to “${at.fix}”` : `Remove “${at.text}”`, click: act('fix') }, { type: 'separator' });
     if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => learn(p.misspelledWord) }, { type: 'separator' });
     if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Paste without format', role: 'pasteAndMatchStyle', enabled: p.editFlags.canPaste }); else if (p.selectionText.trim()) items.push({ role: 'copy' });
-    if (at) items.push({ type: 'separator' }, ...(at.word ? [{ label: 'Definition', click: act('define') }] : []), { label: 'What does it mean?', click: act('explain') }, ...(at.word ? [{ label: 'Add definition…', click: act('add') }] : []), ...(at.inText ? [{ label: 'Add explanatory side note…', click: act('why') }] : []));
+    if (at) items.push({ type: 'separator' }, ...(at.word ? [{ label: 'Definition', click: act('define') }] : []), { label: 'What does it mean?', click: act('explain') }, ...(at.word ? [{ label: 'Add definition…', click: act('add') }] : []), ...(at.inText ? [{ label: 'Add explanatory side note…', click: act('why'), ...(/^(?:\w+\+)*[A-Z0-9]+$/.test(whyKey) && { accelerator: whyKey, registerAccelerator: false }) }] : []));
     if (items.length) Menu.buildFromTemplate(items).popup({ window: w });
   });
   void w.loadURL('app://intrigue/index.html');
@@ -200,6 +201,8 @@ else {
     nativeTheme.themeSource = settings.prefs.theme;
     protocol.handle('app', (r) => serve(r).catch(() => new Response('', { status: 500 })));
     session.defaultSession.setPermissionRequestHandler((_wc, p, answer) => answer(p === 'clipboard-sanitized-write' || p === 'fullscreen'));
+    // YouTube only plays for a page that says which app it belongs to, and the pages of this app have no address to send.
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, go) => go({ requestHeaders: { ...d.requestHeaders, Referer: 'https://sunlayggx.github.io/intrigue/' } }));
     const speak = session.defaultSession; speak.setSpellCheckerLanguages(['en-US', 'fr'].filter((l) => speak.availableSpellCheckerLanguages.includes(l)));
     try { openCopy(); } catch (e) { dialog.showErrorBox('Intrigue cannot open its database', `${folder}\n\n${(e as Error).message}`); quitting = true; return app.exit(1); }
     if (isServer) {
@@ -272,6 +275,14 @@ ipcMain.handle('look-up', async (_e, word: string, french: boolean) => {
   const w = encodeURIComponent(word.trim().slice(0, 60).replace(/ /g, '_')), r = await net.fetch(french ? `https://fr.wiktionary.org/w/api.php?action=parse&page=${w}&prop=text&redirects=1&format=json&formatversion=2` : `https://en.wiktionary.org/api/rest_v1/page/definition/${w}?redirect=true`, { signal: AbortSignal.timeout(8e3), credentials: 'omit' });
   if (r.status === 404) return null; if (!r.ok) throw new Error(String(r.status));
   return r.text();
+});
+/** Only the id of the video goes out, to YouTube, when somebody adds its link. */
+ipcMain.handle('video', async (_e, id: string) => {
+  if (!/^[\w-]{11}$/.test(id)) throw new Error('This is not a video.');
+  const get = (u: string) => net.fetch(u, { signal: AbortSignal.timeout(8e3), credentials: 'omit' }), r = await get(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`);
+  const title = r.ok ? String((await r.json()).title ?? '').slice(0, 200) : '';
+  for (const size of ['maxresdefault', 'hqdefault']) { const p = await get(`https://i.ytimg.com/vi/${id}/${size}.jpg`); if (p.ok && p.body) { const file = await media.add(Readable.fromWeb(p.body as never), 'jpg'); host?.announce(file); return { title, file }; } }
+  return { title, file: '' };
 });
 ipcMain.handle('new-key', () => { identity!.team = crypto.randomBytes(24).toString('base64url'); writeSafe(files.identity, JSON.stringify(identity)); host!.lock(identity!.team); tellNet(); });
 ipcMain.handle('open-folder', () => { fs.mkdirSync(folder, { recursive: true }); void shell.openPath(folder); });

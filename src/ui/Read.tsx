@@ -8,6 +8,7 @@ import { many, minutes, minutesLabel, plainText, countWords, screens } from '../
 import { IconButton, Pic, Segments, cx } from './bits.tsx';
 import { Badge, Facts, nameOf as sheetName } from './Cast.tsx';
 import { Chats, chats } from './Chats.tsx';
+import { Inspirations } from './Inspiration.tsx';
 import { chapterName, titleOf } from './Outline.tsx';
 import { useNames } from './Names.tsx';
 import { Explained, Prose, Told, flipped, useWhys, whenLabel } from './Prose.tsx';
@@ -71,7 +72,7 @@ export function Read() {
   const pick = (o: Option) => { const others = new Set(optionsOf(d, o.scene).map((x) => x.id)); setPicks(new Set([...[...picks].filter((x) => !others.has(x)), o.id])); setAt((n) => n + 1); };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, .field')) return;
+      if (e.defaultPrevented || (e.target as HTMLElement).closest('input, .field')) return;
       if (e.key === 'Escape') { if (say) setSay(false); else close(); } else if (e.key === 'c' && !e.ctrlKey && !e.metaKey) setBeside(!beside); else if (!mode) return;
       else if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement).closest('button')) return; next(); } else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) back();
       else if (step?.kind === 'ask' && /^[1-9a-i]$/.test(e.key)) { const o = optionsOf(d, step.scene!.id)[e.key < 'a' ? Number(e.key) - 1 : e.key.charCodeAt(0) - 97]; if (o && mode !== 'news') pick(o); }
@@ -97,7 +98,7 @@ export function Read() {
     <div className="lobby" data-page={story.id}><h1>{story.title ? <Told text={story.title} of={`${story.id}.title`} bare /> : 'Untitled story'}</h1>{story.hook && <p><Told text={story.hook} of={`${story.id}.hook`} /></p>}
       <div className="modes"><button autoFocus onClick={() => begin('short')}><b>The short version</b><span>One line and one picture per scene</span><small>{total('short')}</small></button><button onClick={() => begin('full')}><b>The whole story</b><span>Screen by screen, and you make the choices</span><small>{total('full')}</small></button><button disabled={!news.current.length} onClick={() => begin('news')}><b>What is new to you</b><span>{news.current.length ? `${many(news.current.length, 'page')} added or changed` : 'You have read everything'}</span><small>{news.current.length ? total('news') : ''}</small></button></div>
       <div className="for"><span>Show the notes for</span><Segments<Job> label="Notes to show" value={job} options={(Object.keys(JOBS) as Job[]).map((id) => ({ id, name: JOBS[id] }))} onChange={(j) => setPrefs({ job: j })} /></div>
-      {meet.length > 0 && <div className="for meet"><span>Good to know first</span>{meet.map((x) => <button key={x.id} className="who" onClick={() => openSheet(x.id)}><Badge of={x} />{sheetName(x)}</button>)}</div>}</div></div></>;
+      {meet.length > 0 && <div className="for meet"><span>Good to know first</span>{meet.map((x) => <button key={x.id} className="who" onClick={() => openSheet(x.id)}><Badge of={x} />{sheetName(x)}</button>)}</div>}<Inspirations id={story.id} read /></div></div></>;
 
   /** What notes and comments are about: a scene, or what happened before the story. */
   const s = step.scene, on = s ?? (step.chapter?.before ? step.chapter : undefined), i = steps.indexOf(step), left = steps.slice(i).reduce((n, x) => n + timeOf(x), 0), runs = steps.reduce<{ id: string; tint: number; from: number; n: number }[]>((l, x, k) => { const id = x.scene?.id ?? x.section?.id ?? x.chapter?.id ?? 'end'; if (l.at(-1)?.id === id) l.at(-1)!.n++; else l.push({ id, tint: x.tint, from: k, n: 1 }); return l; }, []);
@@ -111,9 +112,9 @@ export function Read() {
     <main key={step.key} onPointerDownCapture={() => { floating.current = !!document.querySelector('.menu:popover-open'); }} onClick={(e) => { if (floating.current || (e.target as HTMLElement).closest('button, a, video, input, .field, [data-sheet]') || String(getSelection() ?? '')) return; if (step.kind !== 'ask' || mode === 'news') (e.clientX < innerWidth * 0.25 ? back : next)(); }}>
       {step.shot && <div className="shot"><Pic file={step.shot.file} kind={step.shot.kind} play /></div>}
       <div className="say-it">
-        {step.kind === 'chapter' && <>{step.chapter!.title && <small>{chapterNumber(d, step.chapter!)}</small>}<h1>{title(step.chapter!, chapterNumber(d, step.chapter!))}</h1><p><Told text={step.chapter!.hook} of={`${step.chapter!.id}.hook`} /></p><Facts id={step.chapter!.id} read={openSheet} /></>}
-        {step.kind === 'section' && <><h1>{title(step.section!, 'Untitled section')}</h1><p><Told text={step.section!.hook} of={`${step.section!.id}.hook`} /></p><Facts id={step.section!.id} read={openSheet} /></>}
-        {step.kind === 'title' && <>{s!.need === 'optional' && <small>Optional</small>}{s!.kind === 'ending' && <small>Ending</small>}{mode === 'news' && <small>{step.section!.title}</small>}<h1>{title(s!, titleOf(s!))}</h1><p><Told text={s!.hook} of={`${s!.id}.hook`} /></p><Facts id={s!.id} read={openSheet} /></>}
+        {step.kind === 'chapter' && <>{step.chapter!.title && <small>{chapterNumber(d, step.chapter!)}</small>}<h1>{title(step.chapter!, chapterNumber(d, step.chapter!))}</h1><p><Told text={step.chapter!.hook} of={`${step.chapter!.id}.hook`} /></p><Facts id={step.chapter!.id} read={openSheet} /><Inspirations id={step.chapter!.id} read /></>}
+        {step.kind === 'section' && <><h1>{title(step.section!, 'Untitled section')}</h1><p><Told text={step.section!.hook} of={`${step.section!.id}.hook`} /></p><Facts id={step.section!.id} read={openSheet} /><Inspirations id={step.section!.id} read /></>}
+        {step.kind === 'title' && <>{s!.need === 'optional' && <small>Optional</small>}{s!.kind === 'ending' && <small>Ending</small>}{mode === 'news' && <small>{step.section!.title}</small>}<h1>{title(s!, titleOf(s!))}</h1><p><Told text={s!.hook} of={`${s!.id}.hook`} /></p><Facts id={s!.id} read={openSheet} /><Inspirations id={s!.id} read /></>}
         {step.kind === 'text' && <>{step.why && <small className="why"><Split size={15} />{step.why}</small>}<Prose blocks={step.blocks} data={d} find={find} whys={whys} /></>}
         {step.kind === 'ask' && <><h1>{s!.ask ? <Told text={s!.ask} of={`${s!.id}.ask`} /> : 'What do you do?'}</h1><div className="answers">{optionsOf(d, s!.id).map((o, k) => <Fragment key={o.id}><button className={cx(picks.has(o.id) && 'on')} disabled={mode === 'news'} onClick={() => pick(o)}><kbd>{k + 1}</kbd><span><b>{o.label ? <Told text={o.label} of={`${o.id}.label`} bare apart /> : 'Unnamed answer'}</b>{(mode === 'news' || picks.has(o.id)) && o.effect && <small><Told text={o.effect} of={`${o.id}.effect`} bare apart /></small>}</span></button><Explained of={[`${o.id}.label`, ...(mode === 'news' || picks.has(o.id) ? [`${o.id}.effect`] : [])]} /></Fragment>)}</div></>}
         {step.kind === 'end' && <>{mode === 'news' ? <><h1>You are up to date</h1><p>That was everything new since your last visit.</p></> : s?.kind === 'ending' ? <><h1>{titleOf(s)}</h1><p>{endings.length > 1 ? `You found ${found.size || 1} of ${endings.length} endings.` : 'You reached the end.'}</p></> : <><h1>This is as far as it goes</h1><p>No ending is written for this path yet.</p></>}

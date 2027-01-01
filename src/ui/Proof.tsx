@@ -11,7 +11,7 @@ import { countWords, wordsOf as spelledIn } from '../core/text.ts';
 import { Item } from './bits.tsx';
 import { NAMES, inName } from './Names.tsx';
 import { Cell, bridge, net, prefs, setPrefs, useCell } from './store.ts';
-import { Float, type Box } from './Words.tsx';
+import { Float, insideOf, type Box } from './Words.tsx';
 
 type Find = ReturnType<typeof finder>;
 const KEY = new PluginKey<DecorationSet>('proof'), checks = new Map<string, Mistake[]>();
@@ -98,5 +98,5 @@ document.addEventListener('click', (e) => { const el = (e.target as Element).clo
 export function MistakeCard() {
   const c = useCell(at); if (!c) return null;
   const { fix = '', wrong = '', why } = c.el.dataset, kind = c.el.classList.contains('spelling') ? 'Spelling' : c.el.classList.contains('vocabulary') ? 'Vocabulary' : 'Grammar';
-  return <Float key={wrong + c.box.top + c.box.left} box={c.box} label={`${kind}: ${wrong}`} onClose={() => { if (at.value === c) at.set(null); }}><div className="define"><h4><s>{wrong}</s> {fix || <i>nothing</i>}</h4>{why && <p>{why}</p>}<small>{kind}, found by {net.value.ai.check}</small></div><hr /><Item icon={Check} onClick={() => correct(c.el)}>{fix ? `Change to “${fix}”` : 'Remove it'}</Item><Item icon={X} onClick={() => setPrefs({ ignored: [...(prefs.value.ignored ?? []), same({ wrong, fix })].slice(-1000) })}>Leave it as it is</Item></Float>;
+  return <Float key={wrong + c.box.top + c.box.left} box={c.box} inside={insideOf(c.el)} label={`${kind}: ${wrong}`} onClose={() => { if (at.value === c) at.set(null); }}><div className="define"><h4><s>{wrong}</s> {fix || <i>nothing</i>}</h4>{why && <p>{why}</p>}<small>{kind}, found by {net.value.ai.check}</small></div><hr /><Item icon={Check} onClick={() => correct(c.el)}>{fix ? `Change to “${fix}”` : 'Remove it'}</Item><Item icon={X} onClick={() => setPrefs({ ignored: [...(prefs.value.ignored ?? []), same({ wrong, fix })].slice(-1000) })}>Leave it as it is</Item></Float>;
 }
