@@ -168,19 +168,23 @@ button.tag:hover, .tag.on { color: var(--ink); background: light-dark(#e3e1ea, #
 .shelves.sized { max-height: 75%; }
 .shelf + .shelf { margin-top: 8px; }
 .shelf > .btn { margin-left: 18px; font-size: 13px; height: 30px; }
-.entry .row { padding: 0 4px 0 12px; gap: 4px; }
-.entry .icon { width: 26px; height: 26px; opacity: 0; }
-.entry .row:hover .icon, .entry .icon:focus-visible, .entry.open .row .icon, .sheet .icon { opacity: 1; }
-.entry .name span { font-weight: 500; }
-.entry .field.name { font-weight: 600; padding: 6px 0 6px 4px; }
-.entry small { max-width: 90px; }
-.row.away .name { opacity: 0.45; }
-.sheet { display: flex; flex-direction: column; gap: 10px; align-items: stretch; margin: 2px 4px 12px 22px; padding: 10px 12px 12px; border-radius: 11px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
-.sheet > .btn { align-self: flex-start; margin-left: -9px; }
-.sheet .look { border-radius: 8px; overflow: hidden; cursor: zoom-in; }
-.sheet .look .pic { max-height: 220px; object-position: 50% 25%; }
+.row.entry { padding: 4px 8px 4px 24px; }
+.row.entry > span { font-weight: 500; }
+.row.entry > small { max-width: 90px; }
+.row.entry.away:not(:hover) > :is(span, .badge) { opacity: 0.5; }
+/* The card of a name under the mouse, beside the list. */
+.hover-card { width: 360px; max-width: none; max-height: min(520px, 84vh); margin: -6px 0 0 18px; top: anchor(--peek top); left: anchor(--peek right); position-try-fallbacks: --low-right; }
+@position-try --low-right { top: auto; bottom: 8px; left: anchor(--peek right); }
+.hover-card .glance { max-width: none; }
+/* One of them, to read, beside the reader. */
+.sheet { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.sheet > nav { display: flex; align-items: center; justify-content: space-between; color: var(--soft); font-size: 13px; }
+.sheet > nav .btn { margin-left: -9px; }
+.sheet > h2 { font: 650 24px/1.25 var(--text); }
+.sheet .look { border-radius: 10px; overflow: hidden; cursor: zoom-in; }
+.sheet .look .pic { max-height: 260px; object-position: 50% 25%; }
 .sheet p.hook { white-space: pre-line; }
-.sheet .prose { font-size: 14.5px; line-height: 1.55; }
+.sheet .prose { font-size: 15.5px; line-height: 1.55; }
 .sheet .facts { margin: 0; display: block; }
 .sheet .facts dt { line-height: 1.6; }
 .sheet .facts dd + dt { margin-top: 6px; }
@@ -210,6 +214,8 @@ p.quote::before { content: '“'; } p.quote::after { content: '”'; }
 .page .quote { font-size: 20px; margin: 18px 0 4px; }
 .glance .quote { margin: 5px 0; font-size: 14.5px; }
 .glance .more { margin-top: 6px; font: 13.5px/1.5 var(--text); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.glance .more.two { -webkit-line-clamp: 2; }
+.glance .more b { font: 650 13px var(--ui); margin-right: 3px; }
 .menu .link-form { width: 260px; padding: 6px 4px 4px; }
 /* A card at some words: a definition, a correction, something to write. */
 .card-at { width: 340px; max-height: min(480px, 74vh); }
@@ -245,9 +251,9 @@ p.quote::before { content: '“'; } p.quote::after { content: '”'; }
 .then .tag svg { flex: none; }
 .has li { padding: 3px 0; }
 .has li span { color: var(--soft); margin-left: 8px; }
-.sheet .has > div, .about .has > div { grid-template-columns: minmax(0, 1fr) 28px; gap: 0 4px; padding: 5px 0 5px 10px; }
-.sheet .has .effect, .about .has .effect { grid-column: 1; }
-.sheet .has .icon, .about .has .icon { grid-column: 2; grid-row: 1 / 3; }
+.about .has > div { grid-template-columns: minmax(0, 1fr) 28px; gap: 0 4px; padding: 5px 0 5px 10px; }
+.about .has .effect { grid-column: 1; }
+.about .has .icon { grid-column: 2; grid-row: 1 / 3; }
 .appears { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .appears > .btn { margin-left: -9px; }
 
@@ -438,6 +444,7 @@ svg.bead.end { color: var(--ink); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; white-space: nowrap; color: var(--soft); font-size: 13px; margin-bottom: 12px; }
 .crumbs > button, .crumbs > span:not(.nth) { display: inline-flex; align-items: center; gap: 7px; font-weight: 550; }
 .crumbs > button:hover { color: var(--ink); }
+.crumbs > button > span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .nth { display: inline-flex; align-items: center; gap: 2px; }
 .nth .icon { width: 26px; height: 26px; }
 .crumbs small { margin-left: auto; font-size: 13px; }
@@ -678,6 +685,11 @@ figure:hover > .float, figure:focus-within > .float, .pin .float { opacity: 1; }
 .beside { position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: 340px; overflow: auto; padding: 0 12px 24px; background: var(--bg); border: solid var(--bg); border-width: 52px 0 0; box-shadow: -1px 0 var(--line); -webkit-app-region: no-drag; }
 .beside .hook { color: var(--ink); font-size: 15px; }
 .beside > .tabs { margin: 2px 0 14px; }
+/* Names with their line, so that the list can be read by itself. */
+.beside .row.entry { padding: 6px 8px; gap: 11px; }
+.beside .row.entry > span b, .beside .row.entry > span small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.beside .row.entry > span b { font-weight: 600; }
+.beside .row.entry > span small { font-size: 13px; color: var(--soft); }
 .say-it .facts { margin-top: 26px; font-size: 16px; }
 .say-it .facts dt { font-size: 15px; line-height: 36px; opacity: 0.85; color: inherit; }
 .say-it .facts dd { min-height: 36px; }

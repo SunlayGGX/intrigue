@@ -2,7 +2,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
-import { coverOf, itemsOf, insert, linkTo, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
+import { coverOf, itemsOf, insert, linkTo, partsOf, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { LAST, MIDDLE, bare, called, fullName } from '../core/names.ts';
 import { many } from '../core/text.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
@@ -25,10 +25,10 @@ export function Badge({ of: s, size = 22 }: { of: Sheet; size?: number }) {
 /** What changes with this page, in a word or two. */
 const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ? (x.before ? 'leaves' : `only ${kind === 'context' ? 'before the story' : `this ${kind}`}`) : x.move === 'in' && !x.before ? 'joins' : '');
 
-/** A sheet at a glance, on top of its menu. */
-export function Glance({ s }: { s: Sheet }) {
-  const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(); useTexts();
-  return <div className="glance"><Badge of={s} size={54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}</div></div>;
+/** A sheet at a glance, on top of its menu. `full`: with its subjects, each in two lines. */
+export function Glance({ s, full: all }: { s: Sheet; full?: boolean }) {
+  const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(), parts = all ? partsOf(d, s.id).filter((x) => digest(x.id).text.trim()) : []; useTexts();
+  return <div className="glance"><Badge of={s} size={all ? 84 : 54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}{parts.slice(0, 4).map((x) => <p key={x.id} className="more two"><b>{x.title}</b> {digest(x.id).text.trim().slice(0, 200)}</p>)}{parts.length > 4 && <small>And {parts.slice(4).map((x) => x.title).join(', ')}</small>}</div></div>;
 }
 export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
 

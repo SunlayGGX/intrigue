@@ -30,10 +30,10 @@ export const useNight = (on: boolean) => useEffect(() => { if (!on) return; nigh
 export type View = 'map' | 'rhythm' | 'page';
 export type Tab = 'about' | 'notes' | 'comments' | 'chat';
 export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles' | 'read' | 'board';
-export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** Characters, locations and notes are open beside the reader. */ beside: boolean; /** A comment or pin to bring into view. */ focus: string }
-export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', beside: false, focus: '' });
+export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** Characters, locations and notes are open beside the reader, and the one that is read there. */ beside: boolean; sheet: string; /** Where somebody was before the page of a character, a location, a word or a side note. */ from?: Pick<Ui, 'page' | 'view'>; /** A comment or pin to bring into view. */ focus: string }
+export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', beside: false, sheet: '', focus: '' });
 export const useUi = () => useCell(ui);
-export const go = (p: Partial<Ui>) => { const v = { ...ui.value, ...p }; if (p.page && p.page !== ui.value.page && !('focus' in p)) v.focus = ''; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
+export const go = (p: Partial<Ui>) => { const was = ui.value, v = { ...was, ...p }, { sheets } = now(); if (p.page && p.page !== was.page && !('focus' in p)) v.focus = ''; if (v.story !== was.story) v.from = undefined; else if (sheets.has(v.page) && !sheets.has(was.page)) v.from = { page: was.page, view: was.view }; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
 
 export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'system', seen: {} });
 export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
@@ -135,7 +135,7 @@ export const link = (page: string, sheet: string, to: M.Move) => edit(page, { [M
 /** The same, by any of its names: the sheet is made if there is none yet. */
 export const linkName = (page: string, kind: M.Sheet['kind'], name: string) => act(() => link(page, called(now(), ui.value.story, kind, name) ?? addSheet(kind, name.trim()), 'in'));
 /** Closes chapters and sections of the outline, or opens sheets in place. Only for this person. */
-export const keep = (list: 'folded' | 'open', ids: string[], on: boolean) => setPrefs({ [list]: [...(prefs.value[list] ?? []).filter((x) => !ids.includes(x)), ...(on ? ids : [])] });
+export const fold = (ids: string[], on: boolean) => setPrefs({ folded: [...(prefs.value.folded ?? []).filter((x) => !ids.includes(x)), ...(on ? ids : [])] });
 
 const ordFor = (t: M.Table, rows: { id: string; ord: number }[], index: number) => M.ordAt(rows, index, (id, ord) => M.patch(doc, t, id, { ord } as never));
 /** Puts a row at `index` among `all`, the rows of the place it goes to. */

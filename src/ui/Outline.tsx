@@ -6,7 +6,7 @@ import { many } from '../core/text.ts';
 import { IconButton, cx } from './bits.tsx';
 import { menuFor } from './PageMenu.tsx';
 import { Shelves } from './Shelves.tsx';
-import { addChapter, addContext, addScene, addSection, go, keep, moveChapter, moveScene, moveSection, moveSheet, newsOf, people, prefs, setPrefs, useCell, useData, useUi } from './store.ts';
+import { addChapter, addContext, addScene, addSection, fold, go, moveChapter, moveScene, moveSection, moveSheet, newsOf, people, prefs, setPrefs, useCell, useData, useUi } from './store.ts';
 
 /** How a scene weighs in the story, in one glyph: on the thread, beside it, or missing. */
 export const Bead = ({ scene: s }: { scene: Scene }) => s.kind === 'gap' ? <CircleDashed size={13} className="bead gap" /> : s.kind === 'ending' ? <Flag size={13} className="bead end" fill="currentColor" /> : <span className={cx('bead', s.need === 'optional' && 'hollow', s.cut === 'cut' && 'out')} />;
@@ -15,9 +15,8 @@ export const chapterName = (d: Data, c: Chapter) => (c.title ? `${chapterNumber(
 
 type Drag = { kind: 'scene' | 'section' | 'chapter' | Sheet['kind']; id: string };
 export function Outline() {
-  const d = useData(), u = useUi(), p = useCell(prefs), here = useCell(people), list = useRef<HTMLDivElement>(null), [drag, setDrag] = useState<Drag | null>(null), [over, setOver] = useState('');
-  const story = d.stories.get(u.story), before = contextOf(d, u.story), chapters = chaptersOf(d, u.story), folded = new Set(p.folded), all = [...chapters, ...sectionsOf(d, u.story)].map((x) => x.id), closed = all.length > 0 && all.every((id) => folded.has(id)), above = around(d, u.page).map((x) => x.id);
-  const fold = (ids: string[], on: boolean) => keep('folded', ids, on);
+  const d = useData(), u = useUi(), p = useCell(prefs), here = useCell(people), list = useRef<HTMLElement>(null), [drag, setDrag] = useState<Drag | null>(null), [over, setOver] = useState('');
+  const story = d.stories.get(u.story), before = contextOf(d, u.story), chapters = chaptersOf(d, u.story), folded = new Set(p.folded), all = [...chapters, ...sectionsOf(d, u.story)].map((x) => x.id), closed = all.length > 0 && all.every((id) => folded.has(id)), sheet = d.sheets.get(u.page), above = sheet ? [sheet.kind] : around(d, u.page).map((x) => x.id);
   // A page picked elsewhere is never hidden: what it is in opens, and the list goes to it.
   useEffect(() => {
     if (above.some((id) => folded.has(id))) fold(above, false);
@@ -63,9 +62,9 @@ export function Outline() {
     e.preventDefault(); addEventListener('pointermove', pull); addEventListener('pointerup', up);
   };
   if (!story) return null;
-  return <nav className="outline" aria-label="Outline">
+  return <nav className="outline" aria-label="Outline" ref={list}>
     <div className={cx('row head story', u.page === story.id && 'on')}><button className="name" onClick={() => go({ page: story.id, view: 'page' })}><span>{story.title || 'Untitled story'}</span></button><IconButton icon={closed ? ChevronsUpDown : ChevronsDownUp} size={15} label={closed ? 'Expand all' : 'Collapse all'} onClick={() => fold(all, !closed)} /></div>
-    <div className="outline-list" ref={list}>
+    <div className="outline-list">
       {before.map((c) => <button key={c.id} className={cx('row before', u.page === c.id && 'on')} title={chapterName(d, c)} {...open(c.id)} onContextMenu={menuFor(c.id)}><Hourglass size={15} /><span>{c.title || chapterNumber(d, c)}</span>{newsOf(p, c) && <small><b className="news" title="New to you, or changed since you read it" /></small>}</button>)}
       {!before.length && <button className="row before faint" title="What happened before the first scene, for people who are new to it" onClick={() => go({ page: addContext(u.story), view: 'page' })}><Hourglass size={15} /><span>Before the story…</span></button>}
       {sectionsIn(d, u.story).map((s, i) => section(s, i))}{chapters.map((c, n) => {

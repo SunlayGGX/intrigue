@@ -7,10 +7,10 @@ export interface Prefs {
   seen: Record<string, number>;
   /** Where to come back to. */
   story?: string; view?: 'map' | 'rhythm' | 'page'; page?: string; side?: boolean; outline?: boolean;
-  /** Chapters and sections closed in the outline. */
+  /** Chapters, sections and lists closed in the outline. */
   folded?: string[];
-  /** Characters, locations and side notes opened in the list, and the height of that list. */
-  open?: string[]; shelves?: number;
+  /** The height of the list of characters, locations and side notes. */
+  shelves?: number;
   /** Notes to show while reading. */
   job?: 'all' | 'art' | 'level' | 'sound'; short?: boolean;
   /** No marks from the checker of the server, and the corrections that this person does not want. */
