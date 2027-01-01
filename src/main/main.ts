@@ -11,7 +11,7 @@ import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, nativeThe
 import * as Y from 'yjs';
 import { applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { MODELS, type Asks, type Duty } from '../core/assistant.ts';
-import { COLORS, type Bridge, type Net, type Point, type Prefs, type Start, type WordAction } from '../core/bridge.ts';
+import { COLORS, type Across, type Bridge, type Net, type Point, type Prefs, type Release, type Start, type WordAction } from '../core/bridge.ts';
 import { schema } from '../core/schema.ts';
 import { certFingerprint, inviteOf, makeCertificate, readInvite, type Address } from './cert.ts';
 import { readDoc, readSafe, writeDoc, writeSafe } from './disk.ts';
@@ -20,14 +20,14 @@ import { Link } from './link.ts';
 import { Media, isMedia, kindOf, typeOf } from './media.ts';
 import { Host } from './server.ts';
 import { learn, like, misspelled } from './spelling.ts';
-import { download, installerArgs, newer, type Offer } from './update.ts';
+import { download, installerArgs, intact, newer, type Offer } from './update.ts';
 
 dns.setDefaultResultOrder('ipv4first'); // a computer name often gives an IPv6 link-local address first, which Node cannot use
 if (process.env.INTRIGUE_HOME) app.setPath('userData', path.resolve(process.env.INTRIGUE_HOME));
 app.setAppUserModelId('app.intrigue.desktop');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number; use?: Record<Duty, string> }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; version?: string; told?: boolean; /** The version that is being installed. */ coming?: string }
+interface Settings { prefs: Prefs; server: { port: number; adapter: string; every: number; use?: Record<Duty, string> }; link?: Address; /** The last server that got these stories. */ met?: string; /** When the server last had everything from here, and last saved. */ last?: { synced: number; saved: number }; bounds?: Electron.Rectangle; max?: boolean; /** Where the second window was. */ beside?: Electron.Rectangle; version?: string; told?: boolean; /** The version that is being installed. */ coming?: string }
 const home = app.getPath('userData'), settingsFile = path.join(home, 'settings.json'), dist = path.join(__dirname, '..', 'dist'), icon = path.join(__dirname, 'icon.ico');
 const saved = readSafe(settingsFile, (b) => JSON.parse(b.toString()) as Partial<Settings>) ?? {};
 const settings: Settings = { ...saved, prefs: { name: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], theme: 'system', seen: {}, ...saved.prefs }, server: { port: 4790, adapter: '', every: 5, ...saved.server } };
@@ -40,10 +40,11 @@ const isServer = (process.env.INTRIGUE_ROLE ?? setup.role) === 'server';
 const folder = isServer ? path.resolve(process.env.INTRIGUE_DATA ?? (setup.data || path.join(app.getPath('documents'), 'Intrigue'))) : path.join(home, 'copy');
 const files = { doc: path.join(folder, 'stories', 'stories.bin'), base: path.join(folder, 'stories', 'last-sync.bin'), identity: path.join(folder, 'server', 'identity.json') };
 
-let win: BrowserWindow | null = null, tray: Tray | null = null, quitting = false;
+let win: BrowserWindow | null = null, second: BrowserWindow | null = null, tray: Tray | null = null, quitting = false;
 let doc: Y.Doc, media: Media, link: Link | null = null, host: Host | null = null, engine: Engine | null = null, identity: { key: string; cert: string; team: string } | null = null;
 let unsaved = false, savedAt = 0, problem = '', listening = false, timer: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
-const tell = (channel: string, x?: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, x); };
+/** `but`: the window that it comes from. */
+const tell = (channel: string, x?: unknown, but?: unknown) => { for (const w of [win, second]) if (w && !w.isDestroyed() && w.webContents !== but) w.webContents.send(channel, x); };
 
 // ---- Saving. A client saves its copy a second after a change; the server at the pace of its settings. ----
 function save(asked = false) {
@@ -81,7 +82,7 @@ async function listen() {
 function openCopy() {
   media = new Media(path.join(folder, 'media')); doc = readDoc(files.doc); savedAt = fs.existsSync(files.doc) ? fs.statSync(files.doc).mtimeMs : 0;
   doc.on('update', (u: Uint8Array, origin: unknown) => {
-    if (origin !== 'window') tell('update', u);
+    tell('update', u, origin);
     if (!unsaved) { unsaved = true; if (isServer) tellNet(); else setTimeout(trySave, 1000); }
   });
   if (isServer) {
@@ -131,38 +132,55 @@ async function serve(req: Request): Promise<Response> {
 }
 
 // ---- Window ----
-function show() { if (!win) return openWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function show() { if (!win) return openWindow(); if (win.isMinimized()) win.restore(); if (!win.isVisible() && (settings.max ?? true)) win.maximize(); /* not earlier: it shows a hidden window */ win.show(); win.focus(); }
 /** Windows opens a program behind the others when they were in use: after an update it has to be seen. */
 function front() { if (!win || process.argv.includes('--hidden')) return; win.setAlwaysOnTop(true); show(); win.setAlwaysOnTop(false); }
-function openWindow() {
-  const b = settings.bounds, area = b && screen.getDisplayMatching(b).workArea, seen = b && area && b.x < area.x + area.width - 80 && b.x + b.width > area.x + 80 && b.y >= area.y - 10 && b.y < area.y + area.height - 80;
-  win = new BrowserWindow({
-    width: 1440, height: 900, ...(seen ? b : {}), minWidth: 980, minHeight: 620, show: false, title: 'Intrigue', icon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#17161b' : '#f3f3f5',
+/** Where a window was, if that is still on a screen. */
+function onScreen(b?: Electron.Rectangle): Electron.Rectangle | undefined { const area = b && screen.getDisplayMatching(b).workArea; return b && area && b.x < area.x + area.width - 80 && b.x + b.width > area.x + 80 && b.y >= area.y - 10 && b.y < area.y + area.height - 80 ? b : undefined; }
+function makeWindow(size: Electron.BrowserWindowConstructorOptions): BrowserWindow {
+  const w = new BrowserWindow({
+    ...size, show: false, title: 'Intrigue', icon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#17161b' : '#f3f3f5',
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#eceaf1' : '#1d1b22', height: 52 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
-  if (settings.max ?? true) win.maximize();
-  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win?.show(); });
-  win.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'F11') win?.setFullScreen(!win.isFullScreen()); });
-  win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) win?.reload(); });
-  win.webContents.on('context-menu', (_e, p) => {
-    const wc = win!.webContents, at = pointed, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
+  w.webContents.on('before-input-event', (_e, k) => { if (k.type === 'keyDown' && k.key === 'F11') w.setFullScreen(!w.isFullScreen()); });
+  w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && !quitting) w.reload(); });
+  w.webContents.on('context-menu', (_e, p) => {
+    const wc = w.webContents, at = pointed, act = (a: WordAction) => () => wc.send('word', a), items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.slice(0, 5).map((s) => ({ label: s, click: () => wc.replaceMisspelling(s) })); pointed = null;
     if (at?.typo) items.push(...like(at.typo).map((s) => ({ label: s, click: act({ spell: s }) })), { label: `Add “${at.typo}” to the dictionary`, click: () => { learn(at.typo!); wc.send('word', 'learn'); } }, { type: 'separator' });
     if (at?.fix !== undefined) items.unshift({ label: at.fix ? `Change to “${at.fix}”` : `Remove “${at.text}”`, click: act('fix') }, { type: 'separator' });
     if (p.misspelledWord) items.push({ label: `Add “${p.misspelledWord}” to the dictionary`, click: () => learn(p.misspelledWord) }, { type: 'separator' });
     if (p.isEditable) items.push({ role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { label: 'Paste without format', role: 'pasteAndMatchStyle', enabled: p.editFlags.canPaste }); else if (p.selectionText.trim()) items.push({ role: 'copy' });
     if (at) items.push({ type: 'separator' }, ...(at.word ? [{ label: 'Definition', click: act('define') }] : []), { label: 'What does it mean?', click: act('explain') }, ...(at.word ? [{ label: 'Add definition…', click: act('add') }] : []), ...(at.inText ? [{ label: 'Add explanatory side note…', click: act('why') }] : []));
-    if (items.length) Menu.buildFromTemplate(items).popup({ window: win! });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: w });
   });
-  win.on('session-end', leave);
+  void w.loadURL('app://intrigue/index.html');
+  return w;
+}
+function openWindow() {
+  win = makeWindow({ width: 1440, height: 900, ...onScreen(settings.bounds), minWidth: 980, minHeight: 620 });
+  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) show(); });
+  win.on('session-end', () => { quitting = true; leave(); });
   win.on('close', (e) => {
-    settings.bounds = win!.getNormalBounds(); settings.max = win!.isMaximized();
-    if (!isServer || quitting) return;
+    settings.bounds = win!.getNormalBounds(); settings.max = win!.isMaximized(); second?.close();
+    if (quitting) return;
+    if (updateFirst(isServer ? 'hidden' : 'closed', () => (isServer ? win?.hide() : app.quit()))) return e.preventDefault();
+    if (!isServer) return;
     e.preventDefault(); win!.hide(); // the team still needs the server
     if (!settings.told) { settings.told = true; tray?.displayBalloon({ title: 'Intrigue still serves your team', content: 'Open or quit it from its icon, next to the clock.', iconType: 'info' }); }
   });
   win.on('closed', () => { win = null; if (!quitting) app.quit(); });
-  void win.loadURL('app://intrigue/index.html');
+}
+let shown = { story: '', sheet: '' };
+/** The second window shows a sheet to read it, on the other screen if there is one. The keys stay in the first window. */
+function openSecond(x: typeof shown) {
+  shown = x;
+  if (second) { second.webContents.send('other', { show: x }); if (second.isMinimized()) second.restore(); return second.moveTop(); }
+  const here = screen.getDisplayMatching(win!.getBounds()), a = (screen.getAllDisplays().find((d) => d.id !== here.id) ?? here).workArea, width = Math.min(620, a.width), height = Math.min(860, a.height);
+  const w = second = makeWindow({ width, height, x: a.x + a.width - width, y: a.y + Math.round((a.height - height) / 2), ...onScreen(settings.beside), minWidth: 420, minHeight: 420 });
+  w.once('ready-to-show', () => w.showInactive());
+  w.on('close', () => { settings.beside = w.getNormalBounds(); keep(); });
+  w.on('closed', () => { second = null; });
 }
 function leave() { try { save(); if (link) settings.last = { synced: link.syncedAt, saved: link.savedAt }; keep(); } catch (e) { dialog.showErrorBox('Your last changes could not be saved', String((e as Error).message)); } }
 
@@ -186,23 +204,26 @@ else {
     try { openCopy(); } catch (e) { dialog.showErrorBox('Intrigue cannot open its database', `${folder}\n\n${(e as Error).message}`); quitting = true; return app.exit(1); }
     if (isServer) {
       tray = new Tray(icon); tray.setToolTip('Intrigue server');
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Intrigue', click: show }, { type: 'separator' }, { label: 'Quit and stop serving', click: () => app.quit() }]));
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Intrigue', click: show }, { type: 'separator' }, { label: 'Quit and stop serving', click: () => { if (!updateFirst('closed', () => app.quit())) app.quit(); } }]));
       tray.on('click', show);
     }
     openWindow();
+    setTimeout(() => void findUpdate(), 15e3); setInterval(() => void findUpdate(), 4 * 3600e3);
   });
 }
 
 // ---- What the window asks ----
-ipcMain.handle('load', (): Start => {
+ipcMain.handle('load', (e): Start => {
+  if (e.sender === second?.webContents) return { second: shown, release, doc: Y.encodeStateAsUpdate(doc), aware: null, prefs: settings.prefs, version: app.getVersion(), updated: '', failed: '', net: netNow() };
   const version = app.getVersion(), updated = settings.version && newer(version, settings.version) ? version : '';
   const failed = !updated && settings.coming && newer(settings.coming, version) ? settings.coming : ''; delete settings.coming;
   settings.version = version; keep();
   if (updated || failed) front();
   const here = host ? [...host.aware.getStates().keys()] : [];
-  return { doc: Y.encodeStateAsUpdate(doc), aware: here.length ? encodeAwarenessUpdate(host!.aware, here) : null, prefs: settings.prefs, version, updated, failed, net: netNow() };
+  return { doc: Y.encodeStateAsUpdate(doc), aware: here.length ? encodeAwarenessUpdate(host!.aware, here) : null, prefs: settings.prefs, version, updated, failed, release, net: netNow() };
 });
-ipcMain.on('update', (_e, u: Uint8Array) => Y.applyUpdate(doc, new Uint8Array(u), 'window'));
+ipcMain.on('update', (e, u: Uint8Array) => Y.applyUpdate(doc, new Uint8Array(u), e.sender));
+ipcMain.on('other', (_e, x: Across) => { if ('show' in x) openSecond(x.show); else if (win) { win.webContents.send('other', x); show(); } });
 let mineId = 0;
 ipcMain.on('aware', (_e, raw: Uint8Array) => {
   const u = new Uint8Array(raw); if (!host) return link?.sendAware(u);
@@ -211,8 +232,8 @@ ipcMain.on('aware', (_e, raw: Uint8Array) => {
   for (const id of host.aware.getStates().keys()) if (!before.has(id)) { if (mineId) removeAwarenessStates(host.aware, [mineId], null); mineId = id; }
 });
 let prefsSoon: NodeJS.Timeout | undefined;
-ipcMain.on('prefs', (_e, p: Partial<Prefs>) => { Object.assign(settings.prefs, p); if (p.theme) nativeTheme.themeSource = p.theme; clearTimeout(prefsSoon); prefsSoon = setTimeout(keep, 500); });
-ipcMain.on('frame', (_e, color: string, symbolColor: string) => { try { win?.setTitleBarOverlay({ color, symbolColor }); } catch { /* only the color of the window buttons */ } });
+ipcMain.on('prefs', (e, p: Partial<Prefs>) => { Object.assign(settings.prefs, p); tell('prefs', p, e.sender); if (p.theme) nativeTheme.themeSource = p.theme; if (p.second === false) second?.close(); if (p.byHand === false) void findUpdate(); clearTimeout(prefsSoon); prefsSoon = setTimeout(keep, 500); });
+ipcMain.on('frame', (e, color: string, symbolColor: string) => { try { BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({ color, symbolColor }); } catch { /* only the color of the window buttons */ } });
 ipcMain.on('fullscreen', (_e, on: boolean) => win?.setFullScreen(on));
 ipcMain.handle('add-file', async (_e, f: { path?: string; bytes?: Uint8Array; ext?: string }) => {
   const file = f.path ? await media.addPath(f.path) : await media.add(Readable.from([Buffer.from(f.bytes!)]), f.ext ?? '');
@@ -264,31 +285,58 @@ ipcMain.handle('join', (_e, p: { invite?: string; host?: string; port?: number; 
   if (p.fresh) {
     link!.close(); unsaved = true; save();
     fs.renameSync(path.dirname(files.doc), path.join(folder, `stories-before-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}`));
-    unsaved = false; openCopy(); win?.reload();
+    unsaved = false; second?.close(); openCopy(); win?.reload();
   } else link!.connect(to);
   return {};
 });
 ipcMain.handle('leave', () => { delete settings.link; keep(); link!.close(); tellNet(); });
 
-let offer: Offer | null = null;
-ipcMain.handle('check-update', async () => {
+// ---- Updates: found and downloaded by themselves, installed on the way out. Or all of it with the button in the settings. ----
+type Found = Offer & { notes: string };
+const setupFile = (version: string) => path.join(app.getPath('temp'), `Intrigue-${version}-setup.exe`);
+let offer: Found | null = null, ready: Found | null = null, release: Release | null = null, getting: { version: string; file: Promise<string> } | null = null, updating = false, notBefore = 0;
+function setRelease(r: Release | null) { release = r; tell('release', r); }
+async function askGitHub(): Promise<Found | null> {
   const r = await net.fetch('https://api.github.com/repos/SunlayGGX/intrigue/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
   if (!r.ok) throw new Error(`The update check failed (${r.status}). Try again later.`);
   const x = (await r.json()) as { tag_name: string; body?: string; assets: { name: string; browser_download_url: string; digest?: string; size: number }[] }, version = x.tag_name.replace(/^v/, ''), a = x.assets.find((f) => f.name === 'Intrigue-setup.exe');
-  offer = a && newer(version, app.getVersion()) ? { url: a.browser_download_url, digest: a.digest, size: a.size, version } : null;
-  return offer && { version, notes: x.body ?? '' };
-});
-// The installer closes this copy (Intrigue.exe --quit) and starts the new one. If it stops before that, nothing changed.
-ipcMain.handle('install-update', async () => {
-  if (!offer) throw new Error('There is no update to install.');
-  save();
-  const file = path.join(app.getPath('temp'), `Intrigue-${offer.version}-setup.exe`);
-  await download((u) => net.fetch(u), offer, file, (share) => tell('progress', share));
-  settings.coming = offer.version; keep();
-  await new Promise((_ok, fail) => {
-    const p = spawn(file, installerArgs, { detached: true, stdio: 'ignore' });
+  return a && newer(version, app.getVersion()) ? { url: a.browser_download_url, digest: a.digest, size: a.size, version, notes: x.body ?? '' } : null;
+}
+/** The installer on this computer. It is downloaded once, even if the button is pressed meanwhile. */
+function fetchSetup(o: Found): Promise<string> {
+  if (getting?.version === o.version) return getting.file;
+  const file = setupFile(o.version), mine = getting = { version: o.version, file: (async () => { if (!(await intact(file, o.digest))) await download((u) => net.fetch(u), o, file, (share) => tell('progress', share)); return file; })().finally(() => { if (getting === mine) getting = null; }) };
+  return mine.file;
+}
+async function findUpdate() {
+  if (settings.prefs.byHand || setup.role === undefined || Date.now() < notBefore) return; // not from the installer: a copy to develop or to test
+  fs.rm(setupFile(app.getVersion()), () => {}); // the one that brought us here
+  try {
+    const o = await askGitHub(); if (!o || o.version === ready?.version) return;
+    await fetchSetup(o); ready = o; setRelease({ version: o.version, notes: o.notes });
+  } catch { /* not connected: the next time */ }
+}
+/** Runs the installer. It closes this copy (Intrigue.exe --quit) once it has its permission, so this only ends if it stops before that, and then nothing changed. */
+async function install(o: Found, back: Parameters<typeof installerArgs>[0]): Promise<never> {
+  const file = await fetchSetup(o); settings.coming = o.version; keep();
+  return new Promise((_ok, fail) => {
+    const p = spawn(file, installerArgs(back), { detached: true, stdio: 'ignore' });
     p.on('error', (x) => fail(new Error(`The installer did not start: ${x.message}`)));
-    p.on('exit', () => { delete settings.coming; keep(); fail(new Error('The update was not installed. Nothing changed.')); });
+    p.on('exit', () => fail(new Error('The update was not installed. Nothing changed.')));
     p.unref();
   });
+}
+/** On the way out: installs what is ready, if there is something. `otherwise`: how to close without it. */
+function updateFirst(back: 'hidden' | 'closed', otherwise: () => void): boolean {
+  const o = ready; if (!o || updating || settings.prefs.byHand) return false;
+  trySave(); if (unsaved) return false;
+  updating = true; setRelease({ version: o.version, notes: o.notes, closing: true });
+  install(o, back).catch(() => { updating = false; ready = null; notBefore = Date.now() + 24 * 3600e3; setRelease(null); otherwise(); }); // refused, or nobody was there to answer: not at every closing
+  return true;
+}
+ipcMain.handle('check-update', async () => { offer = await askGitHub(); return offer && { version: offer.version, notes: offer.notes }; });
+ipcMain.handle('install-update', async () => {
+  const o = offer ?? ready; if (!o) throw new Error('There is no update to install.');
+  save(); updating = true;
+  try { await install(o, 'window'); } catch (e) { updating = false; delete settings.coming; keep(); throw e; }
 });

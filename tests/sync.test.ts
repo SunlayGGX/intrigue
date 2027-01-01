@@ -18,7 +18,7 @@ import { readDoc, readSafe, writeDoc } from '../src/main/disk.ts';
 import { Link } from '../src/main/link.ts';
 import { Media, mediaIn } from '../src/main/media.ts';
 import { Host } from '../src/main/server.ts';
-import { download, newer } from '../src/main/update.ts';
+import { download, installerArgs, intact, newer } from '../src/main/update.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'intrigue-')), me = { name: 'Ana', color: '#000000' }, open: Link[] = [], hosts: Host[] = [];
 after(async () => { open.forEach((l) => l.close()); await Promise.all(hosts.map((h) => { h.aware.destroy(); return h.stop(); })); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -100,5 +100,8 @@ test('files on disk survive damage', () => {
 test('an update is kept only if its checksum matches', async () => {
   const body = Buffer.from('installer'), digest = `sha256:${createHash('sha256').update(body).digest('hex')}`, get = async () => new Response(body), file = path.join(tmp, 'setup.exe'), o = { version: '1.0.0', url: 'x', size: body.length };
   await download(get, { ...o, digest }, file, () => {}); assert.equal(fs.readFileSync(file, 'utf8'), 'installer');
-  await assert.rejects(download(get, { ...o, digest: `sha256:${'0'.repeat(64)}` }, file, () => {}), /damaged/); assert.ok(!fs.existsSync(file)); await assert.rejects(download(get, o, file, () => {}), /no checksum/);
+  await assert.rejects(download(get, { ...o, digest: `sha256:${'0'.repeat(64)}` }, file, () => {}), /damaged/); assert.ok(!fs.existsSync(file)); assert.ok(!(await intact(file, digest)));
+  fs.writeFileSync(file, body); assert.ok(await intact(file, digest)); fs.appendFileSync(file, '!'); assert.ok(!(await intact(file, digest))); // changed since it was downloaded
+  assert.ok(installerArgs('window').includes('/RELAUNCH')); assert.ok(installerArgs('hidden').includes('/HIDDEN')); assert.ok(!installerArgs('closed').includes('/RELAUNCH'));
+  await assert.rejects(download(get, o, file, () => {}), /no checksum/);
 });

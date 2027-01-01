@@ -10,8 +10,7 @@ import { finder, fullName } from '../core/names.ts';
 import { wordsOf } from '../core/text.ts';
 import { Item } from './bits.tsx';
 import { Glance, OpenIt } from './Cast.tsx';
-import { openSheet } from './Shelves.tsx';
-import { useData, useUi } from './store.ts';
+import { about, openSheet, prefs, useData, useUi } from './store.ts';
 
 export type Find = ReturnType<typeof finder>;
 /** Finds names in a text of the story. A new function only when somebody or some place is called differently. */
@@ -59,5 +58,5 @@ export function NameCard() {
   const { left, top, width, height } = at.box;
   return <><i style={{ position: 'fixed', left, top, width, height, pointerEvents: 'none', anchorName: '--named' } as CSSProperties} />
     <div ref={ref} popover="auto" className="menu" role="group" aria-label={s.title} style={{ positionAnchor: '--named' } as CSSProperties}><Glance s={s} /><hr />
-      {u.panel === 'read' ? <Item icon={PanelRight} onClick={() => openSheet(s.id)}>Keep open beside the story</Item> : <OpenIt s={s} />}</div></>;
+      {u.panel === 'read' || about.second ? <Item icon={PanelRight} onClick={() => openSheet(s.id)}>{about.second ? 'Show it here' : prefs.value.second ? 'Show in the second window' : 'Keep open beside the story'}</Item> : <OpenIt s={s} />}</div></>;
 }

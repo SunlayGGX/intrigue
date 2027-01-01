@@ -11,9 +11,9 @@ import { Chats, chats } from './Chats.tsx';
 import { chapterName, titleOf } from './Outline.tsx';
 import { useNames } from './Names.tsx';
 import { Explained, Prose, Told, flipped, useWhys, whenLabel } from './Prose.tsx';
-import { SheetRead, Shelves, openSheet } from './Shelves.tsx';
+import { SheetRead, Shelves } from './Shelves.tsx';
 import { Composer } from './Side.tsx';
-import { bridge, digest, go, markSeen, newsOf, prefs, setPrefs, useCell, useData, useNight, useTexts, useUi } from './store.ts';
+import { bridge, digest, go, markSeen, newsOf, openSheet, prefs, setPrefs, useCell, useData, useNight, useTexts, useUi } from './store.ts';
 
 type Mode = 'short' | 'full' | 'news';
 type Shot = { file: string; kind: string };

@@ -178,8 +178,9 @@ button.tag:hover, .tag.on { color: var(--ink); background: light-dark(#e3e1ea, #
 .hover-card .glance { max-width: none; }
 /* One of them, to read, beside the reader. */
 .sheet { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
-.sheet > nav { display: flex; align-items: center; justify-content: space-between; color: var(--soft); font-size: 13px; }
-.sheet > nav .btn { margin-left: -9px; }
+.sheet > nav { display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; }
+.sheet > nav .btn:first-child { margin-left: -9px; }
+.sheet > nav .grow { flex: 1; }
 .sheet > h2 { font: 650 24px/1.25 var(--text); }
 .sheet .look { border-radius: 10px; overflow: hidden; cursor: zoom-in; }
 .sheet .look .pic { max-height: 260px; object-position: 50% 25%; }
@@ -687,9 +688,9 @@ figure:hover > .float, figure:focus-within > .float, .pin .float { opacity: 1; }
 .beside > .tabs { margin: 2px 0 14px; }
 /* Names with their line, so that the list can be read by itself. */
 .beside .row.entry { padding: 6px 8px; gap: 11px; }
-.beside .row.entry > span b, .beside .row.entry > span small { display: block; overflow: hidden; text-overflow: ellipsis; }
-.beside .row.entry > span b { font-weight: 600; }
-.beside .row.entry > span small { font-size: 13px; color: var(--soft); }
+:is(.beside, .second) .row.entry > span :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
+:is(.beside, .second) .row.entry > span b { font-weight: 600; }
+:is(.beside, .second) .row.entry > span small { font-size: 13px; color: var(--soft); }
 .say-it .facts { margin-top: 26px; font-size: 16px; }
 .say-it .facts dt { font-size: 15px; line-height: 36px; opacity: 0.85; color: inherit; }
 .say-it .facts dd { min-height: 36px; }
@@ -769,3 +770,19 @@ figure:hover > .float, figure:focus-within > .float, .pin .float { opacity: 1; }
 @media (max-width: 1400px) { .net small { display: none; } }
 @media (max-width: 1100px) { .find, .net { font-size: 0; gap: 0; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* ---- The second window: one character, location, word or side note, to read ---- */
+.second { height: 100vh; display: grid; grid-template-rows: 52px minmax(0, 1fr); background: var(--bg); }
+.second > .bar small { flex: 1; min-width: 0; align-self: stretch; line-height: 52px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); -webkit-app-region: drag; }
+.second > main { overflow: auto; padding: 18px 28px 48px; background: var(--panel); border-radius: 14px 14px 0 0; box-shadow: 0 0 0 1px var(--line); }
+.second .sheet, .second .shelf { max-width: 680px; margin-inline: auto; }
+.second .sheet { gap: 16px; }
+.second .sheet > h2 { font-size: 32px; }
+.second .sheet .look .pic { max-height: 380px; }
+.second .sheet :is(.hook, .prose) { font-size: 17px; }
+.second .row.entry { padding: 8px 10px; gap: 13px; }
+/* While an update is installed on the way out. */
+.closing { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; gap: 6px; text-align: center; background: color-mix(in srgb, var(--bg), transparent 8%); }
+.closing b { font: 650 22px/1.3 var(--text); }
+.closing p { color: var(--soft); }
+.deeper { margin-left: 14px; padding-left: 8px; border-left: 2px solid var(--wait); }

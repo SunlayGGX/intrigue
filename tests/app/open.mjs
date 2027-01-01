@@ -37,12 +37,12 @@ function crowded() {
   return [...bad];
 }
 export const fresh = () => fs.mkdtempSync(path.join(os.tmpdir(), 'intrigue-'));
-export async function open({ role = 'client', home = fresh(), data = path.join(home, 'db'), settings } = {}) {
+export async function open({ role = 'client', home = fresh(), data = path.join(home, 'db'), settings, args = [] } = {}) {
   if (settings) fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(settings));
-  const app = await _electron.launch({ executablePath: exe, args: [], colorScheme: null, env: { ...process.env, INTRIGUE_HOME: home, INTRIGUE_ROLE: role, INTRIGUE_DATA: data } }), page = await app.firstWindow(), errors = [], crowds = new Set();
-  page.on('pageerror', (e) => errors.push(String(e.stack ?? e))); page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); });
+  const app = await _electron.launch({ executablePath: exe, args, colorScheme: null, env: { ...process.env, INTRIGUE_HOME: home, INTRIGUE_ROLE: role, INTRIGUE_DATA: data } }), page = await app.firstWindow(), errors = [], crowds = new Set();
+  const hear = (w) => { w.on('pageerror', (e) => errors.push(String(e.stack ?? e))); w.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); }); }; hear(page); app.on('window', hear);
   page.setDefaultTimeout(12e3); await page.waitForSelector('.app, .welcome');
-  const look = async (name) => { for (const x of await page.evaluate(crowded)) crowds.add(`${name}: ${x}`); }, shot = async (name) => { await page.waitForTimeout(450); await page.screenshot({ path: path.join(out, `${name}.png`) }); await look(name); };
+  const look = async (name, w = page) => { for (const x of await w.evaluate(crowded)) crowds.add(`${name}: ${x}`); }, shot = async (name, w = page) => { await w.waitForTimeout(450); await w.screenshot({ path: path.join(out, `${name}.png`) }); await look(name, w); };
   return { app, page, errors, crowds, home, data, look, shot, quit: async () => { const done = new Promise((ok) => app.process().once('exit', ok)); await app.evaluate(({ app: a }) => a.quit()).catch(() => {}); await done; } };
 }
 /** What is written in a field. */

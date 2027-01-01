@@ -1,6 +1,6 @@
 // The short answers on top of a page: who is there, where, and why. So that its text does not have to give them.
 import { useId, useState, type ReactNode } from 'react';
-import { BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { AppWindow, BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
 import { coverOf, itemsOf, insert, linkTo, partsOf, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { LAST, MIDDLE, bare, called, fullName } from '../core/names.ts';
@@ -9,7 +9,7 @@ import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { chapterName, titleOf } from './Outline.tsx';
 import { Explained, Told, whenLabel } from './Prose.tsx';
-import { act, digest, doc, edit, go, kindOfPage, link, linkName, remove, rowOf, stamp, typing, useData, useTexts, useUi } from './store.ts';
+import { about, act, digest, doc, edit, go, kindOfPage, link, linkName, openSheet, prefs, remove, rowOf, stamp, typing, useData, useTexts, useUi } from './store.ts';
 
 /** Somebody or some place of the scenes, unlike a word or a note. */
 export const onStage = (s: Sheet) => s.kind === 'character' || s.kind === 'location';
@@ -30,7 +30,7 @@ export function Glance({ s, full: all }: { s: Sheet; full?: boolean }) {
   const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(), parts = all ? partsOf(d, s.id).filter((x) => digest(x.id).text.trim()) : []; useTexts();
   return <div className="glance"><Badge of={s} size={all ? 84 : 54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}{parts.slice(0, 4).map((x) => <p key={x.id} className="more two"><b>{x.title}</b> {digest(x.id).text.trim().slice(0, 200)}</p>)}{parts.length > 4 && <small>And {parts.slice(4).map((x) => x.title).join(', ')}</small>}</div></div>;
 }
-export const OpenIt = ({ s }: { s: Sheet }) => <Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item>;
+export const OpenIt = ({ s }: { s: Sheet }) => <>{prefs.value.second && !about.second && <Item icon={AppWindow} onClick={() => openSheet(s.id)}>Show in the second window</Item>}<Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item></>;
 
 /** Ticks who is on a page, or where it takes place. A new name makes a new sheet. */
 function Pick({ id, kind, here, ask }: { id: string; kind: 'character' | 'location'; here: Set<string>; ask: string }) {

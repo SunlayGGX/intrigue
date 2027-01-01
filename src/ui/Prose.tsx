@@ -51,18 +51,18 @@ export function Told({ text, of, bare, apart }: { text: string; of?: string; bar
   const all = useNames(), whys = useWhys(), d = useData(), find = bare ? undefined : all; if (!of) return named(text, find);
   const notes = whysAt(d, of).filter((c) => whys.of(c.id)).map((c) => ({ c, at: locate(text, c.quote ?? '', c.nth) ?? [text.length, text.length] })), cuts = [...new Set([0, ...notes.flatMap((n) => n.at), text.length])].sort((a, b) => a - b);
   return <span data-field={of}>{cuts.slice(1).map((z, i) => <Fragment key={i}>{notes.some((n) => n.at[0] <= cuts[i] && n.at[1] >= z) ? <span className="told">{named(text.slice(cuts[i], z), find)}</span> : named(text.slice(cuts[i], z), find)}{!apart && notes.filter((n) => n.at[1] === z).map((n) => <Sign key={n.c.id} c={n.c} whys={whys} />)}</Fragment>)}
-    {!apart && notes.map(({ c }) => whys.open(c.id) && <span key={c.id} role="note" className="why-note"><Told text={c.text} /></span>)}</span>;
+    {!apart && notes.map(({ c }) => whys.open(c.id) && <span key={c.id} role="note" className="why-note"><Told text={c.text} of={`${c.id}.text`} /></span>)}</span>;
 }
 /** The explanations of words that are on buttons or on tags, next to them. */
 export function Explained({ of }: { of: string[] }) {
   const d = useData(), whys = useWhys(), l = of.flatMap((x) => whysAt(d, x)).filter((c) => whys.of(c.id)); if (!l.length) return null;
-  return <div className="explained-by">{l.map((c) => <Fragment key={c.id}><Sign c={c} whys={whys} />{whys.open(c.id) && <aside className="why-note"><b>{c.quote}</b><p><Told text={c.text} /></p></aside>}</Fragment>)}</div>;
+  return <div className="explained-by">{l.map((c) => <Fragment key={c.id}><Sign c={c} whys={whys} />{whys.open(c.id) && <aside className="why-note"><b>{c.quote}</b><p><Told text={c.text} of={`${c.id}.text`} /></p></aside>}</Fragment>)}</div>;
 }
 export const whenLabel = (d: Data, ids: string[]) => { const l = ids.map((id) => d.options.get(id)).filter((o) => o && !o.gone).map((o) => o!.label || 'an answer'); return l.length ? `If: ${l.join(' or ')}` : 'Always'; };
 
 function block(n: Json, k: number, w: With): ReactNode {
   const own = [...(w.last ?? [])].filter(([, b]) => b === n).map(([id]) => id), body = plain(n, k, w, own), open = own.filter((id) => w.whys!.open(id)); if (!open.length) return body;
-  return <Fragment key={k}>{body}{open.map((id) => <aside key={id} className="why-note"><p>{named(w.whys!.of(id)!.text, w.find)}</p></aside>)}</Fragment>;
+  return <Fragment key={k}>{body}{open.map((id) => <aside key={id} className="why-note"><p><Told text={w.whys!.of(id)!.text} of={`${id}.text`} /></p></aside>)}</Fragment>;
 }
 function plain(n: Json, k: number, w: With, own: string[]): ReactNode {
   const { d, find, whys } = w, all = n.content ?? [], a = n.attrs ?? {}, kids = () => all.map((c, i) => block(c, i, w)), ends = new Map(own.map((id) => [id, all.findLastIndex((c) => remarks(c).includes(id))]));

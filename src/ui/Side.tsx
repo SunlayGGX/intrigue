@@ -1,7 +1,7 @@
 // The panel on the right: what a page is, the notes left on it, and what people say about it.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CornerDownRight, ImagePlus, LayoutDashboard, Plus, RotateCcw, Split, StickyNote, Tent, Trash2, X } from 'lucide-react';
-import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, whysOn, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
+import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, whysAt, whysOn, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
 import { Face, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { ASK, Appears, Facts, Tags } from './Cast.tsx';
@@ -9,7 +9,7 @@ import { Chats, chats } from './Chats.tsx';
 import { OptionPicker } from './Editor.tsx';
 import { titleOf } from './Outline.tsx';
 import { Told, whenLabel } from './Prose.tsx';
-import { Cell, act, addFiles, addScene, digest, doc, edit, erase, go, kindOfPage, me, now, pickFiles, remove, rowOf, setOnlyIf, stamp, toast, typing, useCell, useData, useTexts, useUi, type Tab } from './store.ts';
+import { Cell, act, addFiles, addScene, digest, doc, edit, erase, go, kindOfPage, me, now, pickFiles, remove, removeWhy, rowOf, setOnlyIf, stamp, toast, typing, useCell, useData, useTexts, useUi, type Tab } from './store.ts';
 
 /** Words picked in the text, waiting for a comment. */
 export const draft = new Cell<{ on: string; id: string; quote: string; pin?: string } | null>(null);
@@ -75,8 +75,10 @@ export function addNote(on: string, at?: { x: number; y: number }) {
 function Notes({ id }: { id: string }) {
   const d = useData(), u = useUi(), pins = pinsOf(d, id), notes = pins.filter((p) => p.kind === 'note'), pictures = pins.filter((p) => p.kind !== 'note'), whys = whysOn(d, id), [last, setLast] = useState('');
   useEffect(() => { if (whys.some((c) => c.id === u.focus)) document.getElementById(`why-${u.focus}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [u.focus]);
+  /** An explanation, and under it those of its own words. */
+  const why = (c: Comment): ReactNode => { const more = whysAt(d, `${c.id}.text`); return <Fragment key={c.id}><article id={`why-${c.id}`} className={cx('note why', u.focus === c.id && 'on')} onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-remark]')) go({ focus: c.id }); }}><blockquote>{c.quote}</blockquote><Field of={`${c.id}.text`} lines value={c.text} label="The explanation" onChange={(v) => typing(() => patch(doc, 'comments', c.id, { text: v }))} /><footer><small>{c.by}</small><IconButton icon={Trash2} size={14} label="Delete the explanation" onClick={(e) => { e.stopPropagation(); removeWhy(c.id); removed('Explanation'); }} /></footer></article>{more.length > 0 && <div className="deeper">{more.map(why)}</div>}</Fragment>; };
   return <div className="notes" data-page={id}>
-    {whys.length > 0 && <><h4>Explanatory side notes</h4>{whys.map((c) => <article key={c.id} id={`why-${c.id}`} className={cx('note why', u.focus === c.id && 'on')} onClick={() => go({ focus: c.id })}><blockquote>{c.quote}</blockquote><Field lines value={c.text} label="The explanation" onChange={(v) => typing(() => patch(doc, 'comments', c.id, { text: v }))} /><footer><small>{c.by}</small><IconButton icon={Trash2} size={14} label="Delete the explanation" onClick={(e) => { e.stopPropagation(); remove('comments', c.id); removed('Explanation'); }} /></footer></article>)}<h4>For the team</h4></>}
+    {whys.length > 0 && <><h4>Explanatory side notes</h4>{whys.filter((c) => !whys.some((x) => c.field === `${x.id}.text`)).map(why)}<h4>For the team</h4></>}
     {!notes.length && <p className="empty"><StickyNote size={22} strokeWidth={1.5} />Notes are for the team, not for the story: a mood, a constraint, a question. Mark who each one is for. To explain words of the story to its readers, right-click them in the text.</p>}
     {notes.map((p) => <article key={p.id} className="note" data-job={p.job}><Field of={`${p.id}.text`} lines autoFocus={p.id === last} value={p.text} label="Note" onChange={(v) => typing(() => patch(doc, 'pins', p.id, { text: v }))} /><footer><JobPick value={p.job} onChange={(j) => setJob(p, j)} /><small>{p.by}</small><IconButton icon={Trash2} size={14} label="Delete the note" onClick={() => { remove('pins', p.id); removed('Note'); }} /></footer></article>)}
     <button className="btn quiet" onClick={() => setLast(addNote(id))}><Plus size={16} />Note</button>

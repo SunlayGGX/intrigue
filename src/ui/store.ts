@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import type { Bridge, Net, Prefs } from '../core/bridge.ts';
+import type { Bridge, Net, Prefs, Release } from '../core/bridge.ts';
 import { readBody, settle, type Json } from '../core/merge.ts';
 import { moveFor } from '../core/cast.ts';
 import * as M from '../core/model.ts';
@@ -33,13 +33,18 @@ export type Panel = '' | 'settings' | 'search' | 'conflicts' | 'trash' | 'poles'
 export interface Ui { story: string; /** The page looked at, or picked on the map: a story, a chapter, a section or a scene. */ page: string; view: View; tab: Tab; side: boolean; outline: boolean; panel: Panel; /** Characters, locations and notes are open beside the reader, and the one that is read there. */ beside: boolean; sheet: string; /** Where somebody was before the page of a character, a location, a word or a side note. */ from?: Pick<Ui, 'page' | 'view'>; /** A comment or pin to bring into view. */ focus: string }
 export const ui = new Cell<Ui>({ story: '', page: '', view: 'map', tab: 'about', side: true, outline: true, panel: '', beside: false, sheet: '', focus: '' });
 export const useUi = () => useCell(ui);
-export const go = (p: Partial<Ui>) => { const was = ui.value, v = { ...was, ...p }, { sheets } = now(); if (p.page && p.page !== was.page && !('focus' in p)) v.focus = ''; if (v.story !== was.story) v.from = undefined; else if (sheets.has(v.page) && !sheets.has(was.page)) v.from = { page: was.page, view: was.view }; ui.set(v); if ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
+export const go = (p: Partial<Ui>) => { if (about.second && p.page) return bridge.other({ go: p }); const was = ui.value, v = { ...was, ...p }, { sheets } = now(); if (p.page && p.page !== was.page && !('focus' in p)) v.focus = ''; if (v.story !== was.story) v.from = undefined; else if (sheets.has(v.page) && !sheets.has(was.page)) v.from = { page: was.page, view: was.view }; ui.set(v); if (!about.second && ('page' in p || 'story' in p || 'view' in p || 'side' in p || 'outline' in p)) setPrefs({ story: v.story, page: v.page, view: v.view, side: v.side, outline: v.outline }); };
 
 export const prefs = new Cell<Prefs>({ name: '', color: '#2f6f9f', theme: 'system', seen: {} });
+/** Shows a sheet to read it: in the second window if this person has one, else beside the reader. */
+export const openSheet = (id: string) => (prefs.value.second && !about.second ? bridge.other({ show: { story: ui.value.story, sheet: id } }) : go({ beside: true, sheet: id, ...(ui.value.tab === 'chat' ? { tab: 'about' as const } : {}) }));
 export const setPrefs = (p: Partial<Prefs>) => { prefs.set({ ...prefs.value, ...p }); bridge.prefs(p); if (p.name || p.color) iAm(); };
 export const me = (): M.Me => ({ name: prefs.value.name || 'Someone', color: prefs.value.color });
 export const net = new Cell<Net>({ role: 'client', state: 'none', problem: '', files: 0, savedAt: 0, unsaved: false, ai: { check: '', explain: '' } });
-export const about = { version: '', updated: '', failed: '' };
+/** `second`: this is the second window, which only shows a character, a location, a word or a side note. */
+export const about = { version: '', updated: '', failed: '', second: false };
+/** An update that was downloaded by itself. */
+export const release = new Cell<Release | null>(null);
 
 // ---- Data. Rows are read once and kept until they change; texts are read when somebody asks. ----
 const data = new Cell<M.Data>(M.emptyData());
@@ -149,6 +154,8 @@ export const moveSheet = (id: string, index: number) => { const s = now().sheets
 export const moveChapter = (id: string, index: number) => move('chapters', id, M.chaptersOf(now(), now().chapters.get(id)!.story), index);
 
 export function remove(t: M.Table, id: string) { act(() => M.patch(doc, t, id, { gone: Date.now() } as never)); stepOut(id); }
+/** Deletes an explanation, with those of its own words. */
+export const removeWhy = (id: string) => act(() => { const drop = (x: string) => { for (const c of M.whysAt(now(), `${x}.text`)) drop(c.id); M.patch(doc, 'comments', x, { gone: Date.now() }); }; drop(id); });
 /** The page looked at went away with `id`: look at what that was in. */
 const stepOut = (id: string) => { const { page } = ui.value; if (page && !M.isLive(now(), page)) go({ page: M.around(now(), id).find((p) => M.isLive(now(), p.id))?.id ?? '' }); };
 /** Deletes a page with everything in it. The message has a way back. */
@@ -217,26 +224,29 @@ export interface Person { id: number; name: string; color: string; page: string 
 export const people = new Cell<Person[]>([]);
 const iAm = () => { const { name, color } = me(); aware.setLocalStateField('user', { name, color }); };
 aware.on('change', () => people.set([...aware.getStates()].filter(([id, s]) => id !== doc.clientID && s.user).map(([id, s]) => ({ id, name: String(s.user.name), color: String(s.user.color), page: String(s.page ?? '') }))));
-aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin === 'local') bridge.aware(encodeAwarenessUpdate(aware, [...added, ...updated, ...removed])); });
+aware.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => { if (origin === 'local' && !about.second) bridge.aware(encodeAwarenessUpdate(aware, [...added, ...updated, ...removed])); });
 ui.watch(() => { if (aware.getLocalState()?.page !== ui.value.page) aware.setLocalStateField('page', ui.value.page); });
 doc.on('update', (u: Uint8Array, origin: unknown) => { if (origin !== 'remote') bridge.update(u); });
 
-export async function start(on: Pick<Parameters<Bridge['on']>[0], 'word'>) {
+export async function start(on: Pick<Parameters<Bridge['on']>[0], 'word' | 'other'>) {
   bridge.on({
     ...on,
     update: (u) => Y.applyUpdate(doc, new Uint8Array(u), 'remote'),
     aware: (u) => applyAwarenessUpdate(aware, new Uint8Array(u), 'remote'),
     file: (f) => arrived.dispatchEvent(new CustomEvent('file', { detail: f })),
-    conflicts: (n) => { toast(`${n === 1 ? 'One thing was' : `${n} things were`} changed both here and by the team while you were apart.`); go({ panel: 'conflicts' }); },
+    prefs: (p) => prefs.set({ ...prefs.value, ...p }),
+    release: (r) => { release.set(r); if (r && !r.closing && !about.second) toast(`Intrigue ${r.version} is ready. It installs when you close ${net.value.role === 'server' ? 'this window' : 'the app'}.`); },
+    conflicts: (n) => { if (about.second) return; toast(`${n === 1 ? 'One thing was' : `${n} things were`} changed both here and by the team while you were apart.`); go({ panel: 'conflicts' }); },
     net: (n) => {
       const was = net.value.state; net.set(n);
       if (n.role === 'client' && was === 'online' && n.state !== 'online') removeAwarenessStates(aware, [...aware.getStates().keys()].filter((i) => i !== doc.clientID), 'offline');
-      if (was !== 'online' && n.state === 'online') bridge.aware(encodeAwarenessUpdate(aware, [doc.clientID]));
+      if (was !== 'online' && n.state === 'online' && !about.second) bridge.aware(encodeAwarenessUpdate(aware, [doc.clientID]));
     },
   });
   const s = await bridge.load();
-  about.version = s.version; about.updated = s.updated; about.failed = s.failed; net.set(s.net); prefs.set(s.prefs);
+  about.version = s.version; about.updated = s.updated; about.failed = s.failed; about.second = !!s.second; release.set(s.release); net.set(s.net); prefs.set(s.prefs);
   Y.applyUpdate(doc, new Uint8Array(s.doc), 'remote'); if (s.aware) applyAwarenessUpdate(aware, new Uint8Array(s.aware), 'remote');
+  if (s.second) return ui.set({ ...ui.value, ...s.second, beside: true });
   iAm();
   const stories = M.storiesOf(now()), story = stories.find((x) => x.id === s.prefs.story) ?? stories[0], page = story && s.prefs.page ? rowOf(now(), s.prefs.page) : undefined;
   ui.set({ ...ui.value, story: story?.id ?? '', page: page && M.isLive(now(), page.id) && page.story === story?.id ? page.id : '', view: s.prefs.view ?? 'map', side: s.prefs.side ?? true, outline: s.prefs.outline ?? true });

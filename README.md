@@ -14,10 +14,11 @@ Plan the story of a game as a map of chapters, scenes, choices and pictures, tog
 | **Scenes** | Mandatory or optional, can be cut or not, gaps to fill later, endings, tentpoles, tension, tags. |
 | **Who, where, why, learns** | Short answers on top of a scene, so that the text does not have to give them. Characters stay from one page to the next until you say that they leave, and follow the answers of the player: somebody who only joins after one answer is marked so in the scenes after it. Locations are set page by page. *Learns* lists what the player picks up in the scene, and whether a tutorial teaches it. |
 | **Characters, locations, side notes** | Always under the outline. Rest the mouse on a name for a card, click for its page, with text, moodboard and comments, a way back to your scene and arrows to the next one. A location has a type (town, dungeon, safe area, anything) and a list of facilities that must be found there. A character has titles, pseudonyms, something that only they would say, an identity (middle and last name, age, race, height, eyes, or any other detail), and subjects such as looks, voice, habits, likes or dislikes: add the ones you need, the others do not show. *Show on the map* lights up the scenes of a character or a location. |
+| **Second window** | For two screens, off until you turn it on in the settings: a click on a name shows it in a window of its own, to read, while your scene stays open. |
 | **Names in the text** | Names, last names and pseudonyms of characters, and names of locations, are found wherever you write: texts, one-line fields, notes and comments. A faint line marks them, a click shows who or what it is, and they are never typos. |
 | **Typos** | A red line under every word that is in no English or French dictionary, wherever you write. The dictionaries come with the app: no server and no internet needed. Right-click for the right word, or to add yours. |
 | **Glossary** | Right-click a word, *Add definition*: its meaning in this story, its other forms, and text or pictures if you want. It is then found in every text, and comes before the dictionary. |
-| **Explanatory side notes** | Right-click words or a sentence to say why something happens, without putting it in the story. On any line of any page: texts, titles, quotes, answers, the details of a character or a location. Readers see a small sign, and open it only if they want to (<kbd>E</kbd> opens all of them). |
+| **Explanatory side notes** | Right-click words or a sentence to say why something happens, without putting it in the story. On any line of any page: texts, titles, quotes, answers, the details of a character or a location. Readers see a small sign, and open it only if they want to (<kbd>E</kbd> opens all of them). The words of a side note can have side notes too. |
 | **Definitions and questions** | Right-click a word for its *Definition*. Right-click a word or a sentence for *What does it mean?*: a chat explains it from the scenario. See [Writing assistant](#writing-assistant). |
 | **Before the story** | One page for what happened before the first scene. It opens the story in the reader, and its characters are there when the story starts. |
 | **Choices** | An answer can open scenes, or only change a passage inside a later scene. |
@@ -44,7 +45,7 @@ To change the role later, run the installer again.
 
 Without questions: `Intrigue-setup.exe /VERYSILENT /ALLUSERS /ROLE=server /DATA="D:\Stories" /TASKS="desktopicon,firewall"`.
 
-**Settings, Check for updates** downloads the new version, checks it against the checksum published by GitHub, installs it silently and comes back. With an install for everyone, Windows asks for permission once.
+**Updates** install by themselves when you close Intrigue. It looks for a new version on GitHub when it starts and every four hours, downloads it, and checks it against the checksum published there. A server installs it when you close its window, and goes on serving. **Settings, Check for updates** does it at once and brings you back; you can also keep only that button. If Intrigue was installed for everyone, Windows asks for permission each time.
 
 Uninstall from Windows Settings, Apps. The database of a server is never deleted. The copy of a client is deleted only if you say yes.
 
@@ -63,7 +64,7 @@ Our own small test: 36 sentences with mistakes, as a writer makes them, and 16 c
 - Mistakes are underlined for you alone, wherever you write: texts, one-line fields, notes and comments. Click one to correct it, or to leave it as it is.
 - An explanation always says that it is an interpretation, that it can be wrong, and to check with the person who wrote the story. The model reads the glossary, the characters, the scenes and the explanatory side notes for it. Up to five chats stay open. A closed chat is gone.
 
-**What leaves your network:** the download of the engine ([llama.cpp](https://github.com/ggml-org/llama.cpp)) and of the model, once, and the one word that you look up in [Wiktionary](https://www.wiktionary.org) with *Definition* (you can turn that off). Names of your characters and locations are never looked up. The text of your story, your questions and the answers stay between your computers and your server.
+**What leaves your network:** the question to GitHub for a new version (you can turn that off), the download of the engine ([llama.cpp](https://github.com/ggml-org/llama.cpp)) and of the model, once, and the one word that you look up in [Wiktionary](https://www.wiktionary.org) with *Definition* (you can turn that off). Names of your characters and locations are never looked up. The text of your story, your questions and the answers stay between your computers and your server.
 
 ## How the team shares work
 

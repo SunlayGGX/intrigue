@@ -17,6 +17,10 @@ export interface Prefs {
   unchecked?: boolean; ignored?: string[];
   /** Explanatory side notes are open while reading. */
   whys?: boolean;
+  /** Characters, locations, words and side notes open in a second window. */
+  second?: boolean;
+  /** No updates by themselves: only with the button in the settings. */
+  byHand?: boolean;
   /** Never look a word up online. */
   noLookup?: boolean;
 }
@@ -32,7 +36,11 @@ export interface Net {
   server?: { assistant: Assistant; port: number; adapter: string; adapters: { name: string; addresses: string[] }[]; computer: string; invite: string; folder: string; every: number; people: number; atLogin: boolean };
   link?: { host: string; port: number; joined: boolean; /** When the server last had everything from here, and when it last wrote its database. */ syncedAt: number; savedAt: number };
 }
-export interface Start { doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; /** An update that did not go in. */ failed: string; net: Net }
+/** An update, downloaded and checked. `closing`: it is being installed, and this window closes by itself. */
+export interface Release { version: string; notes: string; closing?: boolean }
+/** What one window asks of the other: to show a sheet, to go to a page, or to explain some words. */
+export type Across = { show: { story: string; sheet: string } } | { go: object } | { explain: { text: string; line: string; page: string } };
+export interface Start { /** This is the second window, and what it shows. */ second?: { story: string; sheet: string }; release: Release | null; doc: Uint8Array; aware: Uint8Array | null; prefs: Prefs; version: string; updated: string; /** An update that did not go in. */ failed: string; net: Net }
 export interface Bridge {
   load(): Promise<Start>;
   update(u: Uint8Array): void; aware(u: Uint8Array): void; prefs(p: Partial<Prefs>): void;
@@ -57,8 +65,9 @@ export interface Bridge {
   leave(): Promise<void>;
   checkUpdate(): Promise<{ version: string; notes: string } | null>;
   installUpdate(on: (share: number) => void): Promise<void>;
+  other(x: Across): void;
   frame(back: string, ink: string): void; fullscreen(on: boolean): void;
-  on(e: { update(u: Uint8Array): void; aware(u: Uint8Array): void; net(n: Net): void; file(f: string): void; conflicts(n: number): void; word(a: WordAction): void }): void;
+  on(e: { update(u: Uint8Array): void; aware(u: Uint8Array): void; net(n: Net): void; file(f: string): void; conflicts(n: number): void; word(a: WordAction): void; prefs(p: Partial<Prefs>): void; release(r: Release | null): void; other(x: Across): void }): void;
 }
 /** The colors of people. A new install starts with one at random, so that teammates differ. */
 export const COLORS = ['#2f6f9f', '#b8456b', '#8a7410', '#3b7f48', '#b3631c', '#6a55b8', '#b33a3a', '#1f7a78'];

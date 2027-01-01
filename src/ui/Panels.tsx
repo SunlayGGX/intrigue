@@ -10,7 +10,7 @@ import { Dialog, IconButton, Item, Menu, Segments, ago, cx, useClock } from './b
 import { Field } from './Field.tsx';
 import { titleOf } from './Outline.tsx';
 import { Prose, whenLabel } from './Prose.tsx';
-import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi, saveNow } from './store.ts';
+import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, release, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi, saveNow } from './store.ts';
 
 const close = () => go({ panel: '' });
 const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], context: ['Before the story', Hourglass], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], character: ['Character', User], location: ['Location', MapPin], term: ['Glossary', BookA], side: ['Side note', Lightbulb], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare], why: ['Explanation', CircleQuestionMark] };
@@ -75,15 +75,20 @@ function ClientSettings() {
     <p className="hint">{l.joined ? 'Another invitation replaces this server.' : 'Paste the line that the owner of the server sent you. Until then, everything stays on this computer.'}</p><Join />
     <div className="line"><button className="btn quiet" onClick={() => void bridge.openFolder()}><FolderOpen size={16} />Open the local copy</button>{l.joined && <button className="btn quiet" onClick={() => attempt(() => bridge.leave())}>Disconnect</button>}</div></section>;
 }
+function SecondWindow() {
+  const p = useCell(prefs);
+  return <section><h3>Second window</h3><label className="check"><input type="checkbox" checked={!!p.second} onChange={(e) => setPrefs({ second: e.target.checked })} />Show characters, locations, words and side notes in a second window</label><p className="hint">Good with two screens. A click on a name in the side list shows it there, to read, and your scene stays where it is. Double-click to open its page here.</p></section>;
+}
 function Updates() {
-  const [s, setS] = useState<{ busy?: string; found?: { version: string; notes: string } | null; bad?: string }>({});
+  const p = useCell(prefs), n = useCell(net), own = useCell(release), [s, setS] = useState<{ busy?: string; found?: { version: string; notes: string } | null; bad?: string }>({}), found = s.found ?? own, alone = !!own && found?.version === own.version && !p.byHand, server = n.role === 'server', when = server ? 'when you close this window' : 'when you close Intrigue';
   const check = () => { setS({ busy: 'Checking…' }); bridge.checkUpdate().then((found) => setS({ found }), (e: Error) => setS({ bad: e.message })); };
   const install = () => { setS({ ...s, busy: 'Downloading…' }); bridge.installUpdate((n) => setS((x) => ({ ...x, busy: n < 1 ? `Downloading, ${Math.round(n * 100)}%` : 'Installing. Intrigue comes back by itself.' }))).catch((e: Error) => setS({ bad: e.message })); };
   return <section><h3>Updates</h3><p className="hint">You have Intrigue {about.version}.{s.found === null && ' It is the latest version.'}</p>{s.bad && <p className="bad">{s.bad}</p>}
-    {s.found && !s.busy && <div className="ask-box"><p><b>Intrigue {s.found.version} is ready.</b> It installs by itself and brings you back here.</p>{s.found.notes && <pre>{s.found.notes.slice(0, 1200)}</pre>}<button className="btn main" onClick={install}>Update now</button></div>}
-    {s.busy ? <p className="state connecting"><i className="dot" />{s.busy}</p> : !s.found && <button className="btn" onClick={check}><RefreshCw size={16} />Check for updates</button>}</section>;
+    {found && !s.busy && <div className="ask-box"><p><b>Intrigue {found.version} is ready.</b> {alone ? `It installs ${when}. Or update now and come back here.` : 'It installs by itself and brings you back here.'}</p>{found.notes && <pre>{found.notes.slice(0, 1200)}</pre>}<button className="btn main" onClick={install}>Update now</button></div>}
+    {s.busy ? <p className="state connecting"><i className="dot" />{s.busy}</p> : !found && <button className="btn" onClick={check}><RefreshCw size={16} />Check for updates</button>}
+    <label className="check"><input type="checkbox" checked={!p.byHand} onChange={(e) => setPrefs({ byHand: !e.target.checked })} />Install updates {when}</label><p className="hint">Intrigue looks for a new version on GitHub when it starts and every few hours. Nothing of your stories is sent. If it was installed for everyone, Windows asks for permission each time.{server && ' Afterwards it goes on serving, and your team reconnects by itself.'}</p></section>;
 }
-export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You /><HelpSettings />{n.role === 'server' ? <><AssistantSettings /><ServerSettings /></> : <ClientSettings />}<Updates /></Dialog>; }
+export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You /><SecondWindow /><HelpSettings />{n.role === 'server' ? <><AssistantSettings /><ServerSettings /></> : <ClientSettings />}<Updates /></Dialog>; }
 
 const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', titles: 'Titles', quote: 'Quote', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place' };
 const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound', in: 'Here', last: 'Here, then leaves', out: 'Not here' };

@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { Activity, AlertTriangle, BookOpen, ChevronDown, FileText, Map as MapIcon, PanelLeft, PanelRight, Plus, Redo2, Search as Glass, Settings as Gear, Sparkles, Undo2 } from 'lucide-react';
-import { conflictsOf, storiesOf } from '../core/model.ts';
+import { conflictsOf, isLive, storiesOf } from '../core/model.ts';
 import { Face, IconButton, Item, Menu, Segments, cx } from './bits.tsx';
 import { Board } from './Board.tsx';
+import { nameOf } from './Cast.tsx';
 import { MapView } from './MapView.tsx';
 import { NameCard } from './Names.tsx';
 import { MistakeCard } from './Proof.tsx';
@@ -13,18 +14,34 @@ import { PageMenu } from './PageMenu.tsx';
 import { Conflicts, Poles, SearchPanel, Settings, Status, Trash, Welcome, example, newStory } from './Panels.tsx';
 import { Read } from './Read.tsx';
 import { Rhythm } from './Rhythm.tsx';
+import { SheetRead, Shelves } from './Shelves.tsx';
 import { Side } from './Side.tsx';
-import { about, bridge, go, history, night, people, prefs, rowOf, saveNow, toast, toasts, undo, useCell, useData, useUi, type View } from './store.ts';
+import { about, bridge, go, history, night, people, prefs, release, rowOf, saveNow, toast, toasts, undo, useCell, useData, useUi, type View } from './store.ts';
 
 /** Fields of the shared document use the history of the app; the other ones keep their own. */
 const own = (t: EventTarget | null) => { return !!(t as HTMLElement).closest?.('input, .field.draft'); };
 
+/** The window buttons take the colors of the bar under them. `clear`: there is a picture there. */
+function useFrame(clear: boolean) {
+  const { theme } = useCell(prefs), dim = useCell(night) > 0;
+  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = m.matches; bridge.frame(dim || clear ? '#00000000' : dark ? '#17161b' : '#f3f3f5', dim || dark ? '#eceaf1' : '#1d1b22'); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [clear, theme, dim]);
+}
+function Messages() {
+  const notes = useCell(toasts);
+  return <div className="toasts" role="status">{notes.map((t) => <p key={t.id} className={cx(t.bad && 'bad')}>{t.text}{t.undo && <button onClick={() => { undo.undo(); toasts.set(toasts.value.filter((x) => x.id !== t.id)); }}>Undo</button>}</p>)}</div>;
+}
+/** The second window: characters, locations, words and side notes to read, next to the scene that is open in the first one. */
+export function Second() {
+  const d = useData(), u = useUi(), s = isLive(d, u.sheet) ? d.sheets.get(u.sheet) : undefined, name = s ? nameOf(s) : 'Characters and places', story = d.stories.get(u.story)?.title; useFrame(false);
+  useEffect(() => { document.title = [name, story].filter(Boolean).join(', '); }, [name, story]);
+  return <div className="second"><header className="bar"><small>{story}</small></header><main>{s ? <SheetRead s={s} /> : <Shelves read page="" />}</main><NameCard /><WordCard /><Messages /></div>;
+}
+
 export function App() {
-  const d = useData(), u = useUi(), here = useCell(people), h = useCell(history), notes = useCell(toasts), p = useCell(prefs), dim = useCell(night) > 0, stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
+  const d = useData(), u = useUi(), here = useCell(people), h = useCell(history), update = useCell(release), stories = storiesOf(d), story = stories.find((s) => s.id === u.story), clashes = conflictsOf(d, u.story).length;
   useEffect(() => { if (!story && stories.length) go({ story: stories[0].id, page: '' }); }, [story, stories.length]);
   useEffect(() => { if (about.updated) toast(`Updated to Intrigue ${about.updated}.`); else if (about.failed) toast(`Intrigue ${about.failed} was not installed. Try again, or download it from the web site.`, true); }, []);
-  // The window buttons take the colors of the bar under them.
-  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), f = () => { const dark = m.matches; bridge.frame(dim || (u.panel === 'read' && !u.beside) ? '#00000000' : dark ? '#17161b' : '#f3f3f5', dim || dark ? '#eceaf1' : '#1d1b22'); }; f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [u.panel, u.beside, p.theme, dim]);
+  useFrame(u.panel === 'read' && !u.beside);
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; if (!c || e.defaultPrevented) return;
@@ -37,7 +54,7 @@ export function App() {
     };
     window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f);
   }, []);
-  const messages = <div className="toasts" role="status">{notes.map((t) => <p key={t.id} className={cx(t.bad && 'bad')}>{t.text}{t.undo && <button onClick={() => { undo.undo(); toasts.set(toasts.value.filter((x) => x.id !== t.id)); }}>Undo</button>}</p>)}</div>;
+  const messages = <><Messages />{update?.closing && <div className="closing" role="alert"><b>Updating to Intrigue {update.version}</b><p>This window closes by itself. Windows may ask for your permission first.</p></div>}</>;
   if (!story) return <><header className="bar"><span className="grow" /><IconButton icon={Gear} label="Settings" onClick={() => go({ panel: 'settings' })} /></header><Welcome />{u.panel === 'settings' && <Settings />}{messages}</>;
   return <div className="app">
     <header className="bar"><IconButton icon={PanelLeft} on={u.outline} label="Outline" onClick={() => go({ outline: !u.outline })} />

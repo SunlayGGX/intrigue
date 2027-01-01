@@ -17,7 +17,8 @@ const bridge: Bridge = {
   assistant: (p) => call('assistant', p), lookUp: (word, french) => call('look-up', word, french), misspelled: (l) => call('misspelled', l), point: (p) => { ipcRenderer.sendSync('point', p); },
   join: (p) => call('join', p), leave: () => call('leave'),
   checkUpdate: () => call('check-update'), installUpdate: (on) => { progress = on; return call('install-update'); },
+  other: (x) => ipcRenderer.send('other', x),
   frame: (back, ink) => ipcRenderer.send('frame', back, ink), fullscreen: (on) => ipcRenderer.send('fullscreen', on),
-  on: (e) => { for (const k of ['update', 'aware', 'net', 'file', 'conflicts', 'word'] as const) ipcRenderer.on(k, (_e, x) => e[k](x as never)); },
+  on: (e) => { for (const k of ['update', 'aware', 'net', 'file', 'conflicts', 'word', 'prefs', 'release', 'other'] as const) ipcRenderer.on(k, (_e, x) => e[k](x as never)); },
 };
 contextBridge.exposeInMainWorld('bridge', bridge);

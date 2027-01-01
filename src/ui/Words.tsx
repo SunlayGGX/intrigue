@@ -54,7 +54,8 @@ function spotAt(e: MouseEvent): Spot | null {
   const root = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement!, part = letters(root).filter((t) => range!.intersectsNode(t)).map((t) => ({ t, a: t === range!.startContainer ? range!.startOffset : 0, z: t === range!.endContainer ? range!.endOffset : t.length })).filter((x) => x.z > x.a);
   if (!part.length) return null;
   const from = place(part[0].t, part[0].a), last = part.at(-1)!, to = place(last.t, last.z), rects = [...range.getClientRects()], spot = make(sel && !sel.isCollapsed && sel.rangeCount && range === sel.getRangeAt(0) ? sel.toString() : part.map((x) => x.t.data.slice(x.a, x.z)).join(''), [...new Set(part.map((x) => blockOf(x.t)))].map(words).join('\n'), rects.find(inside) ?? range.getBoundingClientRect());
-  if (spot && line?.contains(root) && !el.closest('.why-note')) { const all = letters(line), i = all.indexOf(part[0].t); return { ...spot, field: { of: line.dataset.field!, nth: nthOf(all.map((n) => n.data).join(''), spot.text, all.slice(0, i).map((n) => n.data).join('') + part[0].t.data.slice(0, part[0].a)) } }; }
+  const note = el.closest('.why-note'); // an explanation has lines of its own, and they can be explained too
+  if (spot && line?.contains(root) && (!note || note.contains(line))) { const all = letters(line), i = all.indexOf(part[0].t); return { ...spot, field: { of: line.dataset.field!, nth: nthOf(all.map((n) => n.data).join(''), spot.text, all.slice(0, i).map((n) => n.data).join('') + part[0].t.data.slice(0, part[0].a)) } }; }
   return spot && (!line && !el.closest('.field, .why-note, .speech > b') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
 }
 

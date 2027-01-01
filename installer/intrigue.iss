@@ -111,7 +111,7 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Intrigue server"" dir=in action=allow protocol=TCP program=""{app}\{#AppExe}"" enable=yes profile=any"; Flags: runhidden; Check: IsAdminInstallMode; Tasks: firewall
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; Started by the updater in the app: come back.
-Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: Relaunch
+Filename: "{app}\{#AppExe}"; Parameters: "{code:How}"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all dir=in program=""{app}\{#AppExe}"""; Flags: runhidden; RunOnceId: "Firewall"; Check: IsAdminInstallMode
@@ -137,6 +137,13 @@ end;
 function Relaunch: Boolean;
 begin
   Result := Switch('/RELAUNCH');
+end;
+
+// A server whose window was closed comes back next to the clock.
+function How(Param: String): String;
+begin
+  Result := '';
+  if Switch('/HIDDEN') then Result := '--hidden';
 end;
 
 procedure InitializeWizard;

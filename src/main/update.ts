@@ -23,5 +23,11 @@ export async function download(get: (url: string) => Promise<Response>, { url, d
     if (`sha256:${hash.digest('hex')}` !== digest) throw new Error('The download is damaged. Try again.');
   } catch (e) { out.destroy(); fs.rmSync(file, { force: true }); throw e; }
 }
-/** No window at all, and the app comes back afterwards. */
-export const installerArgs = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH'];
+/** Is this file, byte for byte, the installer that GitHub lists? */
+export async function intact(file: string, digest?: string): Promise<boolean> {
+  if (!fs.existsSync(file)) return false;
+  const hash = createHash('sha256'); for await (const part of fs.createReadStream(file)) hash.update(part);
+  return `sha256:${hash.digest('hex')}` === digest;
+}
+/** No window at all. Afterwards the app comes back as it was: with its window, only next to the clock, or not if it was closed. */
+export const installerArgs = (back: 'window' | 'hidden' | 'closed') => ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ...(back === 'closed' ? [] : ['/RELAUNCH']), ...(back === 'hidden' ? ['/HIDDEN'] : [])];
