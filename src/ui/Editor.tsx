@@ -5,15 +5,18 @@ import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
 import { Placeholder } from '@tiptap/extensions';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
-import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, SpellCheck, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Clapperboard, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, SpellCheck, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
 import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
 import type { DOMSerializer, Fragment } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type * as Y from 'yjs';
-import { castAt } from '../core/cast.ts';
+import { nextVoice, voicesOf } from '../core/cast.ts';
 import { asText, pasted, someWords, wholeLines, withNames, withoutNames } from '../core/lines.ts';
-import { newId, optionsOf, scenesOf, sheetsOf } from '../core/model.ts';
+import { newId, optionsOf, scenesOf } from '../core/model.ts';
 import { called } from '../core/names.ts';
 import { Picture, Speech, Variant, extensions } from '../core/schema.ts';
+import { actsIn } from '../core/text.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
 import { Badge } from './Cast.tsx';
 import { Field } from './Field.tsx';
@@ -29,15 +32,14 @@ function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNod
     <IconButton icon={Trash2} label="Remove from the text" className="float" onClick={deleteNode} />
   </NodeViewWrapper>;
 }
-/** Who says a line: one of the characters who are there, or a name that somebody types, such as a voice on the radio. */
+/** Who says a line: one of the characters who are there, or a name that somebody types, such as a voice on the radio. Or nobody: a stage direction. */
 function SpeechView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
-  const d = useData(), u = useUi(), page = u.page || u.story, who = node.attrs.who as string, is = called(d, u.story, 'character', who), there = ['scene', 'section', 'chapter', 'context'].includes(kindOfPage(d, page));
-  // A page that is not a part of the story has nobody in it: there it can be anybody.
-  const people = (there ? castAt(d, page).filter((x) => x.here).map((x) => x.who) : sheetsOf(d, u.story, 'character')).filter((s) => s.title);
-  const say = (name: string) => { undo.stopCapturing(); updateAttributes({ who: name.trim().toUpperCase() }); const at = getPos(); if (at !== undefined) editor.commands.focus(at + node.nodeSize - 1); };
-  return <NodeViewWrapper className="speech"><div className="speaker" contentEditable={false}><Menu className="" button={<>{who || 'WHO'}<ChevronDown size={12} /></>} label="Who speaks">{(close) => <>
+  const d = useData(), u = useUi(), page = u.page || u.story, who = node.attrs.who as string, act = !!node.attrs.act, is = called(d, u.story, 'character', who), people = voicesOf(d, page), there = ['scene', 'section', 'chapter', 'context'].includes(kindOfPage(d, page));
+  const say = (name: string, act = false) => { undo.stopCapturing(); updateAttributes({ who: name.trim().toUpperCase(), act }); const at = getPos(); if (at !== undefined) editor.commands.focus(at + node.nodeSize - 1); };
+  return <NodeViewWrapper className={cx('speech', act && 'act-line')}><div className="speaker" contentEditable={false}><Menu className="" button={act ? <Clapperboard size={15} /> : <>{who || 'WHO'}<ChevronDown size={12} /></>} label={act ? 'Stage direction: nobody speaks' : 'Who speaks'}>{(close) => <>
     {people.map((s) => <Item key={s.id} on={s.id === is} hint={s.id === is && <Check size={14} />} onClick={() => say(s.title)}><span className="whose"><Badge of={s} />{s.title}</span></Item>)}
     {!people.length && <p className="hint pad">{there ? 'Nobody is here yet. Add characters next to “Who”, above the text.' : 'There are no characters yet.'}</p>}
+    <Item icon={Clapperboard} on={act} hint={act ? <Check size={14} /> : 'Nobody speaks'} onClick={() => say('', true)}>Stage direction</Item><hr />
     <form className="link-form" onSubmit={(e) => { e.preventDefault(); say(String(new FormData(e.currentTarget).get('who'))); close(); }}><input name="who" spellCheck={false} defaultValue={is ? '' : who} placeholder="Somebody else" aria-label="Name of somebody else" /><button className="btn main">Set</button></form></>}</Menu></div><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
 }
 function VariantView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
@@ -63,7 +65,7 @@ export function Tools({ editor, onRemark }: { editor: Core; /** Words selected f
   const [, tick] = useReducer((n: number) => n + 1, 0), left = useCell(reading), off = !!useCell(prefs).unchecked, checker = useCell(net).ai.check, found = mistakesIn(editor);
   useEffect(() => { editor.on('transaction', tick); return () => void editor.off('transaction', tick); }, [editor]);
   const c = () => editor.chain().focus(), is = (n: string, a?: object) => editor.isActive(n, a), look = editor.getAttributes('textStyle'), empty = editor.state.selection.empty;
-  const kind = is('heading', { level: 1 }) ? 'Title' : is('heading', { level: 2 }) ? 'Heading' : is('heading', { level: 3 }) ? 'Small heading' : is('speech') ? 'Dialogue' : is('blockquote') ? 'Quote' : 'Text';
+  const kind = is('heading', { level: 1 }) ? 'Title' : is('heading', { level: 2 }) ? 'Heading' : is('heading', { level: 3 }) ? 'Small heading' : is('speech', { act: true }) ? 'Direction' : is('speech') ? 'Dialogue' : is('blockquote') ? 'Quote' : 'Text';
   const font = FONTS.find(([, f]) => look.fontFamily?.includes(f))?.[0].replace(/ \(.*/, '') ?? 'Font';
   const [url, setUrl] = useState('');
   const link = (close: () => void) => { const s = url.trim(), href = !s ? '' : /^(https?:|mailto:)/i.test(s) ? s : /^[^\s@/]+@[^\s@]+$/.test(s) ? `mailto:${s}` : `https://${s}`; close(); if (!href) c().extendMarkRange('link').unsetLink().run(); else if (empty && !is('link')) c().insertContent({ type: 'text', text: s, marks: [{ type: 'link', attrs: { href } }] }).run(); else c().extendMarkRange('link').setLink({ href }).run(); };
@@ -73,7 +75,8 @@ export function Tools({ editor, onRemark }: { editor: Core; /** Words selected f
     <Menu className="pick" button={<><span>{kind}</span><ChevronDown size={14} /></>} label="Paragraph style">
       <Item on={kind === 'Text'} onClick={() => c().clearNodes().setParagraph().run()}>Text</Item>
       {([1, 2, 3] as const).map((level) => <Item key={level} on={is('heading', { level })} onClick={() => c().setHeading({ level }).run()}><b style={{ fontSize: 22 - level * 3 }}>{['Title', 'Heading', 'Small heading'][level - 1]}</b></Item>)}
-      <Item on={is('speech')} hint="/Mira: …" onClick={() => c().setNode('speech').run()}>Dialogue</Item>
+      <Item on={kind === 'Dialogue'} hint="/Mira: …" onClick={() => c().setNode('speech', { act: false }).run()}>Dialogue</Item>
+      <Item on={kind === 'Direction'} hint="Enter twice" onClick={() => c().setNode('speech', { who: '', act: true }).run()}>Stage direction</Item>
       <Item on={is('blockquote')} onClick={() => c().toggleBlockquote().run()}>Quote</Item>
     </Menu>
     <Menu className="pick" button={<><span>{font}</span><ChevronDown size={14} /></>} label="Font">{FONTS.map(([name, f]) => <Item key={f} on={look.fontFamily?.includes(f)} onClick={() => c().setFontFamily(`'${f}'`).run()}><span style={{ fontFamily: `'${f}'` }}>{name}</span></Item>)}<hr /><Item onClick={() => c().unsetFontFamily().run()}>Default font</Item></Menu>
@@ -98,6 +101,12 @@ export function Tools({ editor, onRemark }: { editor: Core; /** Words selected f
 
 const caret = (user: Record<string, string>) => { const c = document.createElement('span'), l = document.createElement('span'); c.className = 'caret'; c.style.borderColor = l.style.background = user.color; l.textContent = user.name; c.append(l); return c; };
 
+/** Stage directions inside a line, in brackets, look like the ones between the lines. On screen only: the text does not change. */
+const Acts = Extension.create({ name: 'acts', addProseMirrorPlugins: () => [new Plugin({ props: { decorations: ({ doc }) => {
+  const l: Decoration[] = []; doc.descendants((n, at) => { if (n.type.name === 'speech') for (const x of actsIn(n.textBetween(0, n.content.size, undefined, '\n'))) l.push(Decoration.inline(at + 1 + x.from, at + 1 + x.to, { class: 'act' })); return !n.isTextblock; });
+  return DecorationSet.create(doc, l);
+} } })] });
+
 /** The history belongs to the window: an editor that closes takes back only what it added to it. */
 const Shared = Collaboration.extend({ addProseMirrorPlugins() {
   const all = this.parent!(), spec = all.find((p) => p.spec.key === yUndoPluginKey)!.spec, view = spec.view!, now = () => [...((undo as unknown as { _observers: Map<string, Set<never>> })._observers.get('stack-item-added') ?? [])];
@@ -107,14 +116,14 @@ const Shared = Collaboration.extend({ addProseMirrorPlugins() {
 
 /** `id`: the page. `onUse`: its tools are somewhere else, for several texts; called when it is ready, and when somebody writes in it. */
 export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; onRemark: OnRemark; onPick(remark: string): void; onUse?(editor: Core, writing: boolean): void; focus: string }) {
-  const pick = useRef(onPick), soon = useRef(0), /** Does what is being copied go with the names of who speaks? */ withWho = useRef(true), find = useNames(id), all = useNames(), named = useRef(find), every = useRef(all); pick.current = onPick; named.current = find; every.current = all;
+  const pick = useRef(onPick), soon = useRef(0), /** Does what is being copied go with the names of who speaks? */ withWho = useRef(true), d = useData(), now = useRef(d), find = useNames(id), all = useNames(), named = useRef(find), every = useRef(all); pick.current = onPick; now.current = d; named.current = find; every.current = all;
   const editor = useEditor({
     extensions: [
-      ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
+      ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }).configure({ next: (spoken) => nextVoice(now.current, id, spoken) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
       Shared.configure({ fragment: body, yUndoOptions: { undoManager: undo } }),
       CollaborationCaret.configure({ provider: { awareness: aware }, user: { ...me() }, render: caret }),
-      Placeholder.configure({ placeholder: hint ?? 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
-      names(named), proof(every),
+      Placeholder.configure({ includeChildren: true, placeholder: ({ node: n }) => n.type.name === 'speech' ? (n.attrs.act ? 'What happens. Enter: back to normal text' : 'Words, or (an action). Enter: a stage direction') : hint ?? 'Write what happens. Drop pictures here. Type “/Mira: ” for a line of dialogue.' }),
+      names(named), proof(every), Acts,
       Extension.create({ name: 'stamp', onUpdate({ transaction: t }) { if (t.getMeta(ySyncPluginKey)) return; clearTimeout(soon.current); soon.current = window.setTimeout(() => touched(id), 1200); } }),
     ],
     editorProps: {

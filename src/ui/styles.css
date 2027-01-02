@@ -512,7 +512,7 @@ span.why-note { display: block; max-width: 60ch; letter-spacing: normal; text-al
 .explained-by .why-note { flex-basis: 100%; margin: 2px 0 6px; font-size: 14px; }
 .prose figure .pic { border-radius: 12px; height: auto; }
 .prose figcaption, .caption { font: 13px/1.4 var(--ui); color: var(--soft); margin-top: 6px; }
-.prose .is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
+.prose .is-editor-empty:first-child:not(.node-speech)::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
 .speech { padding: 0 12%; }
 .speech > b, .speaker > button { display: block; font: 600 12.5px/1.4 var(--ui); letter-spacing: 0.05em; color: var(--soft); }
 .speaker { width: fit-content; }
@@ -521,6 +521,12 @@ span.why-note { display: block; max-width: 60ch; letter-spacing: normal; text-al
 .speaker > button:is(:hover, [aria-expanded='true']) { background: var(--raise); color: var(--ink); }
 .speaker > button > svg { opacity: 0.6; }
 .speech > p { margin: 0; }
+.act, .act-line { font-style: italic; color: var(--soft); }
+.tiptap .act-line { position: relative; }
+.act-line > .speaker { position: absolute; top: 0.3em; left: max(0px, calc(12% - 32px)); font-style: normal; }
+.act-line > .speaker > button { margin: 0; padding: 4px; }
+.node-speech { position: relative; }
+.node-speech.is-empty::after { content: attr(data-placeholder); position: absolute; inset: auto 12% 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--faint); pointer-events: none; }
 .variant { position: relative; border-left: 3px solid var(--thread); padding: 4px 0 4px 18px; }
 .when, .when-pick { display: inline-flex; align-items: center; gap: 6px; font: 550 12.5px/1.6 var(--ui); color: var(--thread); }
 .in-text { position: relative; margin-inline: 0; }

@@ -7,7 +7,7 @@ export function plainText(n: Json): string {
   if (n.type === 'hardBreak') return '\n';
   if (n.type === 'picture') return `${n.attrs?.text ?? ''}\n`;
   const inner = (n.content ?? []).map(plainText).join('');
-  return LEAF.has(n.type ?? '') ? `${n.attrs?.who ? `${n.attrs.who}: ` : ''}${inner}\n` : inner;
+  return LEAF.has(n.type ?? '') ? `${n.attrs?.who && inner ? `${n.attrs.who}: ` : ''}${inner}\n` : inner;
 }
 /** Nothing was written or placed in this text. */
 export const isBlank = (n: Json) => !plainText(n).trim() && !JSON.stringify(n).includes('"picture"');
@@ -17,8 +17,10 @@ export const countWords = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*
 /** Options that a passage of this text depends on. */
 export const optionsIn = (n: Json): string[] => [...(n.type === 'variant' ? (n.attrs?.when as string[]) ?? [] : []), ...(n.content ?? []).flatMap(optionsIn)];
 
+/** What somebody does while they speak, in brackets: “(whispers) Who is there?”. Up to the end while it has no closing bracket. */
+export const actsIn = (line: string): { from: number; to: number }[] => [...line.matchAll(/\((?:[^()]|\([^()]*\))*\)?/g)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
 /** Who has a line of dialogue in this text. */
-export const speakers = (n: Json): string[] => [...new Set([...(n.type === 'speech' && n.attrs?.who ? [String(n.attrs.who)] : []), ...(n.content ?? []).flatMap(speakers)])];
+export const speakers = (n: Json): string[] => [...new Set([...(n.type === 'speech' && n.attrs?.who && n.content?.length ? [String(n.attrs.who)] : []), ...(n.content ?? []).flatMap(speakers)])];
 
 /** A place in a text as a screen shows it: the words of the block, which one of the blocks with the same words, and how far in it. */
 export interface Place { block: string; nth: number; at: number }

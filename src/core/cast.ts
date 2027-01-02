@@ -1,6 +1,7 @@
 // Who is there, and where. A page only says what changes in its characters: everybody else stays from the page before,
 // along the way that the player takes. Locations never go on to the next page.
 import { plays } from './flow.ts';
+import { called } from './names.ts';
 import { chaptersOf, contextOf, linkTo, optionsOf, pageOf, scenesIn, scenesOf, sectionsIn, sheetsOf, type Data, type Move, type PageRow, type Scene, type Sheet } from './model.ts';
 
 /** A character comes or goes, at a moment of the story. */
@@ -64,6 +65,17 @@ export function castAt(d: Data, id: string): There[] {
     const scene = d.scenes.get(id), here = hereAt(d, line, who.id, at, scene), before = hereAt(d, line, who.id, at - 1, scene) !== false, move = p[linkTo(who.id)];
     return here !== false || (move && before) ? [{ who, here: here !== false, before, when: Array.isArray(here) ? here : undefined, move }] : [];
   });
+}
+/** Who can speak on a page: the characters who are there. A page that is not a part of the story has nobody in it: there it can be anybody. */
+export function voicesOf(d: Data, page: string): Sheet[] {
+  const p = pageOf(d, page); if (!p) return [];
+  return (p.id === p.story || d.sheets.has(page) ? sheetsOf(d, p.story, 'character') : castAt(d, page).filter((x) => x.here).map((x) => x.who)).filter((s) => s.title);
+}
+/** Who speaks next: the one after the last of `spoken` in that list, round and round. While nobody is there: the ones who already speak. */
+export function nextVoice(d: Data, page: string, spoken: string[]): string {
+  const all = voicesOf(d, page), last = spoken.at(-1) ?? '', names = all.length ? all.map((s) => s.title.trim().toUpperCase()) : [...new Set(spoken)];
+  const at = all.length ? all.findIndex((s) => s.id === called(d, s.story, 'character', last)) : names.indexOf(last);
+  return names[(at + 1) % names.length] ?? '';
 }
 /** What a page has to say so that `to` is true for a sheet: nothing, if it already is without a word. */
 export function moveFor(d: Data, page: string, sheet: string, to: Move): Move | undefined {

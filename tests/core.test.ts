@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import { contextFor, detailsFor, languageOf, promptFor, readMistakes, readSum, secondReading } from '../src/core/assistant.ts';
-import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
+import { castAt, isThere, later, moveFor, nextVoice, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { WHY_KEY, keysOf, keysProblem } from '../src/core/keys.ts';
 import { asText, pasted, someWords, wholeLines } from '../src/core/lines.ts';
@@ -14,7 +14,7 @@ import { mediaIn } from '../src/main/media.ts';
 import { called, finder, fullName } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
 import { search } from '../src/core/search.ts';
-import { anchor, fold, isBlank, locate, nthOf, plainText, screens, speakers, wordsOf } from '../src/core/text.ts';
+import { actsIn, anchor, fold, isBlank, locate, nthOf, plainText, screens, speakers, wordsOf } from '../src/core/text.ts';
 
 const me = { name: 'Ana', color: '#000000' };
 const p = (text: string): Json => ({ type: 'paragraph', attrs: { textAlign: null }, content: text ? [{ type: 'text', text }] : undefined });
@@ -227,6 +227,20 @@ test('a copied line of dialogue keeps who says it', () => {
   assert.equal(paste(line, 3, one), 'ILAN: AbWho is there?cd | B', 'inside a sentence: the words'); assert.equal(paste(line, 5, there), 'ILAN: Abcdthere | B');
   const passage = of({ type: 'variant', attrs: { when: ['x'] }, content: [say('MIRA', 'Hm.'), say('NOOR', 'Me.')] });
   assert.equal(paste(passage, 10, copied(passage, 2, 5)), '{MIRA: Hm. | NOOR: Me. | MIRA: Hm.}');
+});
+test('who speaks next: the characters of the scene, round and round', () => {
+  const f = cast(), next = (page: string, ...spoken: string[]) => nextVoice(readAll(f.d), page, spoken); insert(f.d, 'sheets', { story: f.story, kind: 'character', title: 'Mira', hook: '', ord: 4, tint: 0 }); patch(f.d, 'sheets', f.ilan, { aka: ['Ghost'] });
+  assert.deepEqual([next(f.a), next(f.a, 'RADIO'), next(f.a, 'NOOR', 'RADIO', 'NOOR')], ['', 'RADIO', 'RADIO'], 'nobody is there: the ones who already speak');
+  f.say(f.a, f.noor, 'in'); f.say(f.a, f.ilan, 'in');
+  assert.deepEqual([next(f.a), next(f.a, 'NOOR'), next(f.a, 'NOOR', 'ILAN'), next(f.a, 'GHOST'), next(f.a, 'RADIO')], ['NOOR', 'ILAN', 'NOOR', 'NOOR', 'NOOR'], 'Mira is not there');
+  assert.equal(next(f.noor, 'ILAN'), 'MIRA', 'outside of the story it can be anybody');
+});
+test('stage directions: in brackets inside a line, and lines that nobody says', () => {
+  const acts = (t: string) => actsIn(t).map((x) => t.slice(x.from, x.to));
+  assert.deepEqual(acts('(whispers) Who is there? (lifts the lamp (slowly)) You (sits'), ['(whispers)', '(lifts the lamp (slowly))', '(sits']); assert.deepEqual(acts('Nothing :)'), []);
+  const line = (attrs: object, text?: string): Json => ({ type: 'speech', attrs: { ...attrs }, content: text ? [{ type: 'text', text }] : undefined }), all: Json = { type: 'doc', content: [line({ who: 'NOOR' }, 'Hm.'), line({ who: '', act: true }, 'The lamp goes out.'), line({ who: 'ILAN' })] };
+  assert.equal(plainText(all), 'NOOR: Hm.\nThe lamp goes out.\n\n'); assert.deepEqual(speakers(all), ['NOOR'], 'a line without words is not said'); assert.equal(screens(all)[0].length, 2);
+  const f = chaptered(); writeBody(schema, bodyOf(f.d, 'scenes', f.a)!, all); assert.deepEqual(readBody(bodyOf(f.d, 'scenes', f.a)!).content![1].attrs, { who: '', act: true });
 });
 test('the names in the dialogue of a text', () => {
   const say = (who: string): Json => ({ type: 'speech', attrs: { who }, content: [{ type: 'text', text: 'Hm.' }] });

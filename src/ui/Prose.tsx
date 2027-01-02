@@ -3,7 +3,7 @@ import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { CircleQuestionMark } from 'lucide-react';
 import type { Json } from '../core/merge.ts';
 import { whysAt, type Comment, type Data } from '../core/model.ts';
-import { locate } from '../core/text.ts';
+import { actsIn, locate } from '../core/text.ts';
 import type { finder } from '../core/names.ts';
 import { Pic } from './bits.tsx';
 import { useNames } from './Names.tsx';
@@ -40,6 +40,7 @@ function inline(n: Json, k: number, find?: Find): ReactNode {
     else if (m.type === 'italic') out = <em>{out}</em>;
     else if (m.type === 'underline') out = <u>{out}</u>;
     else if (m.type === 'strike') out = <s>{out}</s>;
+    else if (m.type === 'act') out = <span className="act">{out}</span>;
     else if (m.type === 'link' && /^(https?|mailto):/i.test(a.href ?? '')) out = <a href={a.href!} target="_blank" rel="noopener">{out}</a>;
     else if (m.type === 'textStyle') out = <span style={{ fontFamily: a.fontFamily ?? undefined, fontSize: a.fontSize ?? undefined, color: a.color ?? undefined, backgroundColor: a.backgroundColor ?? undefined }}>{out}</span>;
   }
@@ -60,17 +61,25 @@ export function Explained({ of }: { of: string[] }) {
 }
 export const whenLabel = (d: Data, ids: string[]) => { const l = ids.map((id) => d.options.get(id)).filter((o) => o && !o.gone).map((o) => o!.label || 'an answer'); return l.length ? `If: ${l.join(' or ')}` : 'Always'; };
 
+/** A line of dialogue, with what is done while it is said cut out and marked, see actsIn. */
+function withActs(line: Json[]): Json[] {
+  const acts = actsIn(line.map((c) => c.text ?? '\n').join('')); let n = 0; if (!acts.length) return line;
+  return line.flatMap((c) => {
+    const from = n, t = c.text ?? '\n', to = n += t.length, cuts = [...new Set([from, ...acts.flatMap((a) => [a.from, a.to]).filter((x) => x > from && x < to), to])];
+    return c.text === undefined ? [c] : cuts.slice(1).map((z, i) => ({ ...c, text: t.slice(cuts[i] - from, z - from), ...(acts.some((a) => a.from <= cuts[i] && a.to >= z) && { marks: [...(c.marks ?? []), { type: 'act' }] }) }));
+  });
+}
 function block(n: Json, k: number, w: With): ReactNode {
   const own = [...(w.last ?? [])].filter(([, b]) => b === n).map(([id]) => id), body = plain(n, k, w, own), open = own.filter((id) => w.whys!.open(id)); if (!open.length) return body;
   return <Fragment key={k}>{body}{open.map((id) => <aside key={id} className="why-note"><p><Told text={w.whys!.of(id)!.text} of={`${id}.text`} /></p></aside>)}</Fragment>;
 }
 function plain(n: Json, k: number, w: With, own: string[]): ReactNode {
-  const { d, find, whys } = w, all = n.content ?? [], a = n.attrs ?? {}, kids = () => all.map((c, i) => block(c, i, w)), ends = new Map(own.map((id) => [id, all.findLastIndex((c) => remarks(c).includes(id))]));
+  const { d, find, whys } = w, all = n.type === 'speech' ? withActs(n.content ?? []) : n.content ?? [], a = n.attrs ?? {}, kids = () => all.map((c, i) => block(c, i, w)), ends = new Map(own.map((id) => [id, all.findLastIndex((c) => remarks(c).includes(id))]));
   const text = () => all.map((c, i) => { const t = inline(c, i, find), here = own.filter((id) => ends.get(id) === i), told = whys && remarks(c).some((id) => whys.of(id)); return told ? <span key={i} className="told">{t}{here.map((id) => <Sign key={id} c={whys.of(id)!} whys={whys} />)}</span> : t; });
   switch (n.type) {
     case 'heading': { const H = `h${Math.min(4, Number(a.level ?? 1) + 1)}` as 'h2'; return <H key={k} style={style(a)}>{text()}</H>; }
     case 'paragraph': return <p key={k} style={style(a)}>{n.content ? text() : <br />}</p>;
-    case 'speech': return <div key={k} className="speech" data-who={String(a.who || '')}><b>{named(String(a.who || ''), find)}</b><p>{text()}</p></div>;
+    case 'speech': return !all.length ? null : a.act ? <p key={k} className="speech act-line" data-who="" data-act="">{text()}</p> : <div key={k} className="speech" data-who={String(a.who || '')}><b>{named(String(a.who || ''), find)}</b><p>{text()}</p></div>;
     case 'blockquote': return <blockquote key={k}>{kids()}</blockquote>;
     case 'bulletList': return <ul key={k}>{kids()}</ul>;
     case 'orderedList': return <ol key={k} start={Number(a.start ?? 1)}>{kids()}</ol>;

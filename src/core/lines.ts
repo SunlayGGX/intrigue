@@ -28,4 +28,4 @@ export function asText(f: Fragment, names: boolean): string {
   return out.join('\n\n');
 }
 /** For Word and others: the name is written in front of the line. The app itself reads `data-who`, see Speech. */
-export const withoutNames = DOMSerializer.fromSchema(schema), withNames = new DOMSerializer({ ...withoutNames.nodes, speech: (n) => ['p', { 'data-who': n.attrs.who, class: 'speech' }, ['b', name(n)], ['span', 0]] }, withoutNames.marks);
+export const withoutNames = DOMSerializer.fromSchema(schema), withNames = new DOMSerializer({ ...withoutNames.nodes, speech: (n) => (n.attrs.act ? ['p', { 'data-who': '', 'data-act': '', class: 'speech' }, 0] : ['p', { 'data-who': n.attrs.who, class: 'speech' }, ['b', name(n)], ['span', 0]]) }, withoutNames.marks);
