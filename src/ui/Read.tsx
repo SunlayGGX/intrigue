@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CircleQuestionMark, MessageSquarePlus, RotateCcw, Split, StickyNote, Users, X } from 'lucide-react';
 import { pathFor, plays } from '../core/flow.ts';
 import type { Json } from '../core/merge.ts';
-import { JOBS, NAMED, chapterNumber, chapterOf, contextOf, coverOf, optionsOf, pinsOf, scenesOf, sheetsOf, type Chapter, type Data, type Job, type Option, type Scene, type Section } from '../core/model.ts';
+import { JOBS, NAMED, chapterNumber, chapterOf, chaptersOf, contextOf, coverOf, optionsOf, pinsOf, scenesOf, sectionsOf, sheetsOf, type Chapter, type Data, type Job, type Option, type Scene, type Section } from '../core/model.ts';
 import { many, minutes, minutesLabel, plainText, countWords, screens } from '../core/text.ts';
 import { IconButton, Pic, Segments, cx } from './bits.tsx';
 import { Badge, Facts, nameOf as sheetName } from './Cast.tsx';
@@ -18,7 +18,7 @@ import { bridge, digest, go, markSeen, newsOf, openSheet, prefs, setPrefs, useCe
 
 type Mode = 'short' | 'full' | 'news';
 type Shot = { file: string; kind: string };
-type Step = { key: string; scene?: Scene; section?: Section; chapter?: Chapter; tint: number; shot?: Shot; /** The page in one line. Empty in the whole story, where the text says it. */ line?: string } & ({ kind: 'chapter' | 'section' | 'title' | 'ask' | 'end' } | { kind: 'text'; blocks: Json[]; /** Why this passage is here. */ why?: string });
+type Step = { key: string; scene?: Scene; section?: Section; chapter?: Chapter; tint: number; shot?: Shot; /** The page in one line. Empty in the whole story when its text says it. */ line?: string } & ({ kind: 'chapter' | 'section' | 'title' | 'ask' | 'end' } | { kind: 'text'; blocks: Json[]; /** Why this passage is here. */ why?: string });
 
 /** The passages of a scene that play for these picks, each with the answer it comes from. */
 function passages(d: Data, json: Json, picks: ReadonlySet<string>, all: boolean): { blocks: Json[]; why?: string }[] {
@@ -32,7 +32,7 @@ function passages(d: Data, json: Json, picks: ReadonlySet<string>, all: boolean)
 }
 
 /** Every picture of a page, its cover first. */
-const shotsOf = (d: Data, p: Scene | Chapter): Shot[] => { const own = pinsOf(d, p.id).filter((x) => x.file).map((x): Shot => ({ file: x.file!, kind: x.kind })), c = coverOf(d, p); return c?.file ? [{ file: c.file, kind: c.kind }, ...own.filter((x) => x.file !== c.file)] : own; };
+const shotsOf = (d: Data, p: Scene | Section | Chapter): Shot[] => { const own = pinsOf(d, p.id).filter((x) => x.file).map((x): Shot => ({ file: x.file!, kind: x.kind })), c = coverOf(d, p); return c?.file ? [{ file: c.file, kind: c.kind }, ...own.filter((x) => x.file !== c.file)] : own; };
 /** The text of a page, screen by screen, each next to one of its pictures. */
 function textSteps(d: Data, id: string, shots: Shot[], picks: ReadonlySet<string>, all: boolean, base: Pick<Step, 'scene' | 'section' | 'chapter' | 'tint'>): Step[] {
   let n = 0;
@@ -42,17 +42,20 @@ function textSteps(d: Data, id: string, shots: Shot[], picks: ReadonlySet<string
   });
 }
 function stepsFor(d: Data, before: Chapter[], scenes: Scene[], mode: Mode, picks: ReadonlySet<string>): Step[] {
-  const out: Step[] = [], shotOf = (p: Chapter): Shot | undefined => { const c = coverOf(d, p); return c?.file ? { file: c.file, kind: c.kind } : undefined; }; let section = '', part: Chapter | undefined;
-  const line = (p: { id: string; hook: string }, told = [p]) => (mode === 'full' && told.some((x) => digest(x.id).text.trim()) ? '' : p.hook), inside = (p: { id: string }) => scenesOf(d, p.id).filter((x) => x.cut !== 'cut');
-  for (const c of before) { const shots = shotsOf(d, c); out.push({ key: c.id, kind: 'chapter', chapter: c, line: line(c), tint: 0, shot: shots[0] ?? digest(c.id).pictures[0] }); if (mode !== 'short') out.push(...textSteps(d, c.id, shots, picks, mode === 'news', { chapter: c, tint: 0 })); }
+  const out: Step[] = []; let section = '', part: Chapter | undefined;
+  /** The title of a page, then its text. In the whole story, the one line stands in for a text that has no words, never next to one. */
+  const page = (p: Scene | Section | Chapter, kind: 'chapter' | 'section' | 'title', base: Pick<Step, 'scene' | 'section' | 'chapter' | 'tint'>) => {
+    const shots = shotsOf(d, p), text = mode === 'short' ? [] : textSteps(d, p.id, shots, picks, mode === 'news', base), told = text.some((x) => x.kind === 'text' && x.blocks.some((b) => plainText(b).trim()));
+    out.push({ ...base, key: p.id, kind, line: mode === 'full' && told ? '' : p.hook, shot: shots[0] ?? digest(p.id).pictures[0] }, ...text);
+    return shots;
+  };
+  for (const c of before) page(c, 'chapter', { chapter: c, tint: 0 });
   for (const s of scenes) {
     const sec = d.sections.get(s.section)!, chapter = chapterOf(d, sec.id), base = { scene: s, section: sec, tint: sec.tint };
-    if (chapter && chapter !== part && mode !== 'news') out.push({ key: chapter.id, kind: 'chapter', chapter, line: line(chapter, inside(chapter)), tint: sec.tint, shot: shotOf(chapter) });
+    if (chapter && chapter !== part && mode !== 'news') page(chapter, 'chapter', { chapter, tint: sec.tint });
     part = chapter;
-    if (sec.id !== section && mode !== 'news') { section = sec.id; out.push({ ...base, scene: undefined, key: sec.id, kind: 'section', line: line(sec, inside(sec)), shot: shotOf(sec) }); }
-    const shots = shotsOf(d, s);
-    out.push({ ...base, key: s.id, kind: 'title', line: line(s), shot: shots[0] ?? digest(s.id).pictures[0] });
-    if (mode !== 'short') out.push(...textSteps(d, s.id, shots, picks, mode === 'news', base));
+    if (sec.id !== section && mode !== 'news') { section = sec.id; page(sec, 'section', { section: sec, tint: sec.tint }); }
+    const shots = page(s, 'title', base);
     const options = optionsOf(d, s.id);
     if (options.length) { out.push({ ...base, key: `${s.id} ask`, kind: 'ask', shot: shots.at(-1) }); if (mode !== 'news' && !options.some((o) => picks.has(o.id))) return out; }
   }
@@ -90,7 +93,7 @@ export function Read() {
     if (step.kind === 'end' && s?.kind === 'ending') setFound((f) => new Set([...f, s.id]));
   }, [step?.key]);
   if (!story) return null;
-  const cover = coverOf(d, story) ?? scenesOf(d, story.id).map((s) => coverOf(d, s)).find((c) => c?.kind === 'image'), total = (m: Mode) => { const l = [...before(m), ...(m === 'news' ? scenesFor(m) : scenesOf(d, story.id).filter((s) => s.cut !== 'cut' && s.kind !== 'gap'))]; return minutesLabel(l.reduce((n, s) => n + minutes((m === 'short' ? 0 : digest(s.id).words) + countWords(s.hook) + 6, 0.5), 0)); };
+  const cover = coverOf(d, story) ?? scenesOf(d, story.id).map((s) => coverOf(d, s)).find((c) => c?.kind === 'image'), total = (m: Mode) => { const l = [...before(m), ...(m === 'news' ? scenesFor(m) : scenesOf(d, story.id).filter((s) => s.cut !== 'cut' && s.kind !== 'gap'))], parts = m === 'full' ? [...chaptersOf(d, story.id), ...sectionsOf(d, story.id)].reduce((n, x) => n + digest(x.id).words, 0) : 0; return minutesLabel(l.reduce((n, s) => n + minutes((m === 'short' ? 0 : digest(s.id).words) + countWords(s.hook) + 6, 0.5), minutes(parts))); };
 
   const sheets = ([...NAMED, 'note'] as const).flatMap((k) => sheetsOf(d, story.id, k)), meet = sheets.filter((x) => x.kind === 'character' || x.kind === 'note').slice(0, 9), chat = talks > 0 && u.tab === 'chat', one = sheets.find((x) => x.id === u.sheet);
   // Next to the story, never over it.
@@ -101,13 +104,13 @@ export function Read() {
       <div className="for"><span>Show the notes for</span><Segments<Job> label="Notes to show" value={job} options={(Object.keys(JOBS) as Job[]).map((id) => ({ id, name: JOBS[id] }))} onChange={(j) => setPrefs({ job: j })} /></div>
       {meet.length > 0 && <div className="for meet"><span>Good to know first</span>{meet.map((x) => <button key={x.id} className="who" onClick={() => openSheet(x.id)}><Badge of={x} />{sheetName(x)}</button>)}</div>}<Inspirations id={story.id} read /></div></div></>;
 
-  /** What notes and comments are about: a scene, or what happened before the story. */
-  const s = step.scene, on = s ?? (step.chapter?.before ? step.chapter : undefined), i = steps.indexOf(step), left = steps.slice(i).reduce((n, x) => n + timeOf(x), 0), runs = steps.reduce<{ id: string; tint: number; from: number; n: number }[]>((l, x, k) => { const id = x.scene?.id ?? x.section?.id ?? x.chapter?.id ?? 'end'; if (l.at(-1)?.id === id) l.at(-1)!.n++; else l.push({ id, tint: x.tint, from: k, n: 1 }); return l; }, []);
+  /** What notes and comments are about: the page on screen. */
+  const s = step.scene, on = s ?? step.section ?? step.chapter, i = steps.indexOf(step), left = steps.slice(i).reduce((n, x) => n + timeOf(x), 0), runs = steps.reduce<{ id: string; tint: number; from: number; n: number }[]>((l, x, k) => { const id = x.scene?.id ?? x.section?.id ?? x.chapter?.id ?? 'end'; if (l.at(-1)?.id === id) l.at(-1)!.n++; else l.push({ id, tint: x.tint, from: k, n: 1 }); return l; }, []);
   const mine = on && notes && step.kind !== 'end' ? pinsOf(d, on.id).filter((x) => x.kind === 'note' && x.text && (job === 'all' || x.job === job || x.job === 'all')) : [], endings = scenesOf(d, story.id).filter((x) => x.kind === 'ending' && x.cut !== 'cut');
   const title = (x: { id: string; title: string }, none: string) => (x.title ? <Told text={x.title} of={`${x.id}.title`} bare /> : none);
   const nameOf = (x: Step) => (x.chapter ? chapterName(d, x.chapter) : titleOf(x.scene ?? x.section ?? { title: 'The end' }));
   const made = steps.filter((x) => x.kind === 'ask'), explained = [...d.comments.values()].some((c) => c.why && !c.gone && c.story === story.id);
-  return <>{shelf}<div className={cx('read', step.kind, step.shot && 'has-shot', beside && 'narrow')} data-page={(on ?? step.section ?? step.chapter)?.id} data-tint={step.tint} role="dialog" aria-label="Read the story">
+  return <>{shelf}<div className={cx('read', step.kind, step.shot && 'has-shot', beside && 'narrow')} data-page={on?.id} data-tint={step.tint} role="dialog" aria-label="Read the story">
     <header><div className="progress" role="group" aria-label="Where you are">{runs.map((r) => <button key={r.from} data-tint={r.tint} className={steps[r.from].kind} aria-label={nameOf(steps[r.from])} title={nameOf(steps[r.from])} style={{ flexGrow: r.n }} onClick={() => setAt(r.from)}><i style={{ width: `${Math.max(0, Math.min(1, (i - r.from + 1) / r.n)) * 100}%` }} /></button>)}</div>
       <span>{mode === 'news' || steps.at(-1)!.kind === 'end' ? (left > 0.2 ? `${minutesLabel(left)} left` : '') : `${minutesLabel(left)} to the next choice`}</span><IconButton icon={Users} on={beside} label="Characters, locations, bestiary, glossary and side notes (C)" onClick={() => setBeside(!beside)} />{explained && <IconButton icon={CircleQuestionMark} on={!!p.whys} label={`${p.whys ? 'Close' : 'Open'} the explanations of the writers (E)`} onClick={openWhys} />}<IconButton icon={StickyNote} on={notes} label="Show the notes (N)" onClick={() => setNotes(!notes)} /><IconButton icon={MessageSquarePlus} label="Comment" disabled={!on} onClick={() => { setQuote(String(getSelection() ?? '').trim().slice(0, 200)); setSay(true); }} onMouseDown={(e) => e.preventDefault()} /><IconButton icon={X} label="Close (Esc)" onClick={close} /></header>
     <main key={step.key} onPointerDownCapture={() => { floating.current = !!document.querySelector('.menu:popover-open'); }} onClick={(e) => { if (floating.current || (e.target as HTMLElement).closest('button, a, video, input, .field, [data-sheet]') || String(getSelection() ?? '')) return; if (step.kind !== 'ask' || mode === 'news') (e.clientX < innerWidth * 0.25 ? back : next)(); }}>

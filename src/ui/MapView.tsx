@@ -50,7 +50,7 @@ const Heading = memo(function Heading({ data: { chapter: c, name, w, minutes, ho
 /** What happened before the story: a wide card on its own, not on the way of the player. */
 const Before = memo(function Before({ data: { page: c, minutes }, selected }: NodeProps<BeforeNode>) {
   const d = useData(), cover = coverOf(d, c), picture = cover?.file ? { file: cover.file, kind: cover.kind } : digest(c.id).pictures[0]; useTexts();
-  return <div className={cx('before-card', selected && 'selected')} style={{ height: BEFORE }}>{picture && <Pic thumb file={picture.file} kind={picture.kind} />}<div><small>{c.title ? `${chapterNumber(d, c)}, ${minutesLabel(minutes)}` : minutesLabel(minutes)}</small><h2>{c.title || chapterNumber(d, c)}</h2><p>{c.hook || digest(c.id).text.slice(0, 200)}</p></div></div>;
+  return <div className={cx('before-card', selected && 'selected')} style={{ height: BEFORE }}>{picture && <Pic thumb file={picture.file} kind={picture.kind} />}<div><small>{c.title ? `${chapterNumber(d, c)}, ${minutesLabel(minutes)}` : minutesLabel(minutes)}</small><h2>{c.title || chapterNumber(d, c)}</h2><p>{c.hook}</p></div></div>;
 });
 const Add = ({ data: { section, n } }: NodeProps<AddNode>) => <button className="add-card nodrag" aria-label="Add a scene here" title="Add a scene" onClick={() => go({ page: addScene(section, n), side: true, tab: 'about' })}><Plus size={20} /></button>;
 const Mark = () => <div className="drop-mark" />;
