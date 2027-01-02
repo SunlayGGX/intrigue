@@ -13,6 +13,9 @@ interface Page extends Row {
   /** One field for each character or location, so that two people can add different ones at the same time. */
   [link: `@${string}`]: Move | undefined;
 }
+/** The sheets that go by a name: it is found in every text. The first of them keeps a name that two kinds have. */
+export const NAMED = ['character', 'location', 'monster', 'term'] as const;
+export const hasName = (kind: string) => (NAMED as readonly string[]).includes(kind);
 export const linkTo = (sheet: string) => `@${sheet}` as const;
 export type Story = Page;
 export interface Chapter extends Page { /** Not a real chapter: what happened before the story starts. It has no sections and no number. */ before?: boolean }
@@ -35,8 +38,10 @@ export interface Scene extends Page {
   /** Options that lead here. Several of one choice: any of them. Several choices: one of each. */
   onlyIf: string[];
 }
-/** What is true for the whole story: somebody, some place, a word that the team gave a meaning to, or a side note such as what the group is after. */
-export interface Sheet extends Page { kind: 'character' | 'location' | 'term' | 'note'; tint: number; /** Of a location: town, dungeon, safe area… */ tags?: string[]; /** Of a character: pseudonyms, nicknames, false names. Of a word: its other forms. */ aka?: string[]; /** Of a character: “Keeper of the line”… */ titles?: string[]; /** Something that only this character would say. */ quote?: string }
+/** How dangerous a monster is. */
+export const RANKS = { boss: 'BOSS', foe: 'FOE', normal: 'Normal' } as const;
+/** What is true for the whole story: somebody, some place, a monster, a word that the team gave a meaning to, or a side note such as what the group is after. */
+export interface Sheet extends Page { kind: (typeof NAMED)[number] | 'note'; tint: number; /** Of a location: town, dungeon, safe area… Of a monster: beast, undead… */ tags?: string[]; /** Of a monster. None: normal. */ rank?: keyof typeof RANKS; /** Of a character: pseudonyms, nicknames, false names. Of a word or a monster: its other forms. */ aka?: string[]; /** Of a character: “Keeper of the line”… */ titles?: string[]; /** Something that only this character would say. */ quote?: string }
 /** One subject of a character: looks, voice, habits… It has its own text, and the characters without it do not show it. */
 export interface Part extends Row { on: string; title: string; ord: number; at?: number; by?: string }
 /** A short line on a page: something to find in a location, such as a save point, something that the player learns in a scene, or what is known of a character, such as their age. */
@@ -128,13 +133,15 @@ export const chapterNumber = (d: Data, c: Chapter) => c.before ? 'Before the sto
 export const optionsOf = (d: Data, scene: string) => list(d.options, (o) => o.scene === scene).sort(byOrd);
 export const polesOf = (d: Data, story: string) => list(d.poles, (p) => p.story === story).sort((a, b) => a.at - b.at);
 const letters = new Intl.Collator('en', { sensitivity: 'base', ignorePunctuation: true, numeric: true }); // the same order on every computer
+/** The glossary and the bestiary go from A to Z, as a phone book does. */
+export const byLetter = (kind: Sheet['kind']) => kind === 'term' || kind === 'monster';
 /** The letter that a word is under in the glossary, without its accent: “Œuf” is under O. “#”: a number. Empty: it has no name yet. */
 export function letterOf(title: string): string {
   const c = /[\p{L}\p{N}]/u.exec(title)?.[0] ?? ''; if (/\p{N}/u.test(c)) return '#';
   return /\p{Script=Latin}/u.test(c) ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].findLast((l) => letters.compare(l, c) <= 0)! : c.toUpperCase();
 }
-/** In the order that the team gave them. The glossary: from A to Z. */
-export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort((a, b) => (kind === 'term' && letters.compare(a.title, b.title)) || byOrd(a, b));
+/** In the order that the team gave them, or from A to Z. */
+export const sheetsOf = (d: Data, story: string, kind: Sheet['kind']) => list(d.sheets, (s) => s.story === story && s.kind === kind).sort((a, b) => (byLetter(kind) && letters.compare(a.title, b.title)) || byOrd(a, b));
 export const partsOf = (d: Data, on: string) => list(d.parts, (p) => p.on === on).sort(byOrd);
 /** All the words of a page, with those of its parts. `text` gives the words of one text. */
 export const wordsOf = (d: Data, id: string, text: (id: string) => string) => [text(id), ...partsOf(d, id).map((p) => text(p.id).trim() && `${p.title}: ${text(p.id)}`)].map((s) => s.trim()).filter(Boolean).join('\n');

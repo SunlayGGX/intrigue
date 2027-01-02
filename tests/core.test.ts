@@ -7,7 +7,7 @@ import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { WHY_KEY, keysOf, keysProblem } from '../src/core/keys.ts';
 import { clock, partOf, readLink, seconds } from '../src/core/links.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
-import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, letterOf, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, sheetsOf, whysOn, type Move, type Scene } from '../src/core/model.ts';
+import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, letterOf, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, sheetsOf, whysOn, type Move, type Scene, type Sheet } from '../src/core/model.ts';
 import { mediaIn } from '../src/main/media.ts';
 import { called, finder, fullName } from '../src/core/names.ts';
 import { SAYS, schema } from '../src/core/schema.ts';
@@ -328,6 +328,15 @@ test('the glossary goes from A to Z, under its letters, whatever the order of th
   const d = new Y.Doc(), { story } = createStory(d, 'S', 1, me), add = (kind: 'term' | 'character', l: string[]) => l.forEach((title, i) => insert(d, 'sheets', { story, kind, title, hook: '', ord: i, tint: 0 })); add('term', ['zone', 'Écluse', 'Pylon', '“Cabin”', 'œuf', '10 bells', '9 bells', 'eau', 'Pylon 2', 'Orage', '']); add('character', ['Noor', 'Ilan']);
   const all = readAll(d), words = sheetsOf(all, story, 'term').map((x) => x.title); assert.deepEqual(words, ['', '9 bells', '10 bells', '“Cabin”', 'eau', 'Écluse', 'œuf', 'Orage', 'Pylon', 'Pylon 2', 'zone']);
   assert.deepEqual(words.map(letterOf), ['', '#', '#', 'C', 'E', 'E', 'O', 'O', 'P', 'P', 'Z']); assert.equal(letterOf('Ключ'), 'К'); assert.deepEqual(sheetsOf(all, story, 'character').map((x) => x.title), ['Noor', 'Ilan'], 'only the glossary');
+});
+
+test('monsters go from A to Z, are found in every text under each of their names, and their rank is normal until somebody says otherwise', () => {
+  const d = new Y.Doc(), { story, scene } = createStory(d, 'S', 1, me), add = (title: string, ord: number, more: Partial<Sheet> = {}) => insert(d, 'sheets', { story, kind: 'monster', title, hook: '', ord, tint: 0, ...more });
+  const wolf = add('Wolf', 1, { aka: ['wolves'] }), eel = add('Fog eel', 2, { rank: 'boss', tags: ['Spirit'] }); insert(d, 'sheets', { story, kind: 'character', title: 'Wolf', hook: '', ord: 3, tint: 0 });
+  const all = readAll(d), text = 'Two WOLVES and a fog eel. A wolf.', none = () => ''; assert.deepEqual(sheetsOf(all, story, 'monster').map((x) => x.id), [eel, wolf]);
+  assert.deepEqual(finder(all, story)(text).map((x) => [text.slice(x.from, x.to), x.sheet]), [['WOLVES', wolf], ['fog eel', eel]], 'a character keeps a name that both have'); assert.equal(called(all, story, 'monster', 'Wolves'), wolf);
+  assert.deepEqual(search(all, 'boss', none, story).map((h) => [h.kind, h.id]), [['monster', eel]]); assert.deepEqual(search(all, 'normal', none, story).map((h) => h.id), [wolf]);
+  const told = contextFor(all, scene, none); assert.ok(told.includes('## Monsters') && told.includes('- Fog eel: BOSS. Spirit') && told.includes('- Wolf (also called wolves): Normal'), told);
 });
 
 test('a title and a line are asked from what is written on a page, never from its old title and line', () => {

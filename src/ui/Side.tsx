@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronDown, CornerDownRight, ImagePlus, LayoutDashboard, Plus, RotateCcw, Split, StickyNote, Tent, Trash2, X } from 'lucide-react';
 import { WHY_KEY } from '../core/keys.ts';
-import { JOBS, commentsOn, coverOf, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, whysAt, whysOn, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
+import { JOBS, commentsOn, coverOf, hasName, insert, isLive, optionsOf, patch, pinsOf, polesOf, scenesOf, whysAt, whysOn, type Comment, type Job, type Pin, type Scene, type Section } from '../core/model.ts';
 import { Face, IconButton, Item, Menu, Pic, Segments, ago, cx } from './bits.tsx';
 import { Field } from './Field.tsx';
 import { ASK, Appears, Facts, Tags } from './Cast.tsx';
@@ -47,7 +47,7 @@ function About({ id }: { id: string }) {
   const cover = coverOf(d, row), poles = polesOf(d, row.story), first = digest(id).text.slice(0, 260), lone = u.view !== 'page';
   return <div className="about" key={id} data-page={id}>
     {lone && <div className="peek">{cover?.file && <Pic thumb file={cover.file} kind={cover.kind} onClick={() => go({ view: 'page' })} />}
-      <Field of={`${id}.title`} value={row.title} label="Title" className="title" name={kind === 'character' || kind === 'location' || kind === 'term'} autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field of={`${id}.hook`} value={row.hook} lines={kind === 'note' || kind === 'term'} label={ASK[kind]} self={id} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
+      <Field of={`${id}.title`} value={row.title} label="Title" className="title" name={hasName(kind)} autoFocus={!row.title && kind !== 'story'} onChange={(v) => edit(id, { title: v }, true)} /><Field of={`${id}.hook`} value={row.hook} lines={kind === 'note' || kind === 'term'} label={ASK[kind]} self={id} className="hook" onChange={(v) => edit(id, { hook: v }, true)} />
       {first && <p className="first">{first}{first.length === 260 && '…'}</p>}<button className="btn" onClick={() => go({ view: 'page' })}>Open the page<ArrowUpRight size={16} /></button></div>}
     {lone && <Facts id={id} />}
     {lone && (kind === 'character' || kind === 'location') && <Row name="In the story"><Appears id={id} /></Row>}

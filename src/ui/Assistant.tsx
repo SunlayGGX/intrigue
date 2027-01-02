@@ -25,5 +25,5 @@ export function HelpSettings() {
     <label className="check"><input type="checkbox" checked={!p.unchecked} onChange={(e) => setPrefs({ unchecked: !e.target.checked })} />Mark mistakes in the texts</label>
     <p className="hint">{n.ai.check ? `Read by ${n.ai.check}, ${n.role === 'server' ? 'on this computer' : 'on your server'}.` : n.role === 'server' ? 'Needs a model: pick one below.' : n.state === 'online' ? 'Your server has no model for it yet.' : 'Works while you are connected to your server.'} Only you see the marks.{lost > 0 && <> <button type="button" className="inline" onClick={() => setPrefs({ ignored: [] })}>Show again the {lost === 1 ? 'one' : lost} you left as it is</button></>}</p>
     <label className="check"><input type="checkbox" checked={!p.noLookup} onChange={(e) => setPrefs({ noLookup: !e.target.checked })} />Look words up in Wiktionary</label>
-    <p className="hint">Asks the internet for the one word you picked, never for the passage, or for the name of a character or a location.</p></section>;
+    <p className="hint">Asks the internet for the one word you picked, never for the passage, or for the name of a character, a location or a monster.</p></section>;
 }

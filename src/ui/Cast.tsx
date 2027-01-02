@@ -1,8 +1,8 @@
 // The short answers on top of a page: who is there, where, and why. So that its text does not have to give them.
 import { useId, useState, type ReactNode } from 'react';
-import { AppWindow, BookA, Check, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { AppWindow, BookA, Check, ChevronDown, FileText, GraduationCap, IdCard, Map as MapIcon, MapPin, Plus, Skull, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { castAt, isThere, later, linksOf, placesOf, type There } from '../core/cast.ts';
-import { coverOf, itemsOf, insert, linkTo, partsOf, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
+import { RANKS, coverOf, hasName, itemsOf, insert, linkTo, partsOf, patch, scenesOf, sheetsOf, type ListItem, type Move, type Scene, type Sheet } from '../core/model.ts';
 import { LAST, MIDDLE, bare, called, fullName } from '../core/names.ts';
 import { many } from '../core/text.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
@@ -15,20 +15,20 @@ import { about, act, digest, doc, edit, go, kindOfPage, link, linkName, openShee
 export const onStage = (s: Sheet) => s.kind === 'character' || s.kind === 'location';
 export const nameOf = (s: Sheet) => s.title || `Unnamed ${s.kind}`;
 /** What the line under the title is for. */
-export const ASK: Record<ReturnType<typeof kindOfPage>, string> = { story: 'The whole story in one line', context: 'What happened before, in one line', chapter: 'What happens, in one line', section: 'What happens, in one line', scene: 'What happens, in one line', character: 'Who is it, in one line', location: 'What is this place, in one line', term: 'What it means', note: 'What everybody should keep in mind' };
+export const ASK: Record<ReturnType<typeof kindOfPage>, string> = { story: 'The whole story in one line', context: 'What happened before, in one line', chapter: 'What happens, in one line', section: 'What happens, in one line', scene: 'What happens, in one line', character: 'Who is it, in one line', location: 'What is this place, in one line', monster: 'What is it, in one line', term: 'What it means', note: 'What everybody should keep in mind' };
 
 /** The face of a character, or the look of a place: its picture, else a letter or a sign on its color. */
 export function Badge({ of: s, size = 22 }: { of: Sheet; size?: number }) {
   const c = coverOf(useData(), s);
-  return <i className="badge" data-tint={s.tint} style={{ width: size, height: size, fontSize: size * 0.5 }}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : s.kind === 'location' ? <MapPin size={size * 0.62} /> : s.kind === 'term' ? <BookA size={size * 0.62} /> : s.kind === 'note' ? <StickyNote size={size * 0.62} /> : (s.title.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase()}</i>;
+  return <i className="badge" data-tint={s.tint} style={{ width: size, height: size, fontSize: size * 0.5 }}>{c?.file ? <Pic thumb file={c.file} kind={c.kind} /> : s.kind === 'location' ? <MapPin size={size * 0.62} /> : s.kind === 'monster' ? <Skull size={size * 0.62} /> : s.kind === 'term' ? <BookA size={size * 0.62} /> : s.kind === 'note' ? <StickyNote size={size * 0.62} /> : (s.title.match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase()}</i>;
 }
 /** What changes with this page, in a word or two. */
 const turn = (x: There, kind: string) => (!x.here ? 'gone' : x.move === 'last' ? (x.before ? 'leaves' : `only ${kind === 'context' ? 'before the story' : `this ${kind}`}`) : x.move === 'in' && !x.before ? 'joins' : '');
 
 /** A sheet at a glance, on top of its menu. `full`: with its subjects, each in two lines. */
 export function Glance({ s, full: all }: { s: Sheet; full?: boolean }) {
-  const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(), parts = all ? partsOf(d, s.id).filter((x) => digest(x.id).text.trim()) : []; useTexts();
-  return <div className="glance"><Badge of={s} size={all ? 84 : 54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{!!s.tags?.length && <small>{s.tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}{parts.slice(0, 4).map((x) => <p key={x.id} className="more two"><b>{x.title}</b> {digest(x.id).text.trim().slice(0, 200)}</p>)}{parts.length > 4 && <small>And {parts.slice(4).map((x) => x.title).join(', ')}</small>}</div></div>;
+  const d = useData(), items = itemsOf(d, s.id).filter((f) => f.label), has = s.kind === 'character' ? [] : items.map((f) => f.label), who = s.kind === 'character' ? items.filter((f) => f.detail && !isName(f.label)) : [], full = s.kind === 'character' ? fullName(d, s).forms[0] : '', text = digest(s.id).text.trim(), tags = [s.kind === 'monster' && RANKS[s.rank ?? 'normal'], ...(s.tags ?? [])].filter(Boolean), parts = all || s.kind === 'monster' ? partsOf(d, s.id).filter((x) => digest(x.id).text.trim()) : []; useTexts();
+  return <div className="glance"><Badge of={s} size={all ? 84 : 54} /><div><b>{nameOf(s)}</b>{full && full !== s.title && <small>{full}</small>}{!!s.aka?.length && <small>{s.kind === 'term' ? 'Also' : 'Also called'} {s.aka.join(', ')}</small>}{!!s.titles?.length && <small>{s.titles.join(', ')}</small>}{s.quote && <p className="quote">{s.quote}</p>}{s.hook && <p>{s.hook}</p>}{tags.length > 0 && <small>{tags.join(', ')}</small>}{has.length > 0 && <small>Has: {has.join(', ')}</small>}{who.length > 0 && <small>{who.map((f) => `${f.label}: ${f.detail}`).join(', ')}</small>}{text && <p className="more">{text.slice(0, 300)}</p>}{parts.slice(0, 4).map((x) => <p key={x.id} className="more two"><b>{x.title}</b> {digest(x.id).text.trim().slice(0, 200)}</p>)}{parts.length > 4 && <small>And {parts.slice(4).map((x) => x.title).join(', ')}</small>}</div></div>;
 }
 export const OpenIt = ({ s }: { s: Sheet }) => <>{prefs.value.second && !about.second && <Item icon={AppWindow} onClick={() => openSheet(s.id)}>Show in the second window</Item>}<Item icon={FileText} onClick={() => go({ page: s.id, view: 'page' })}>Open the page</Item></>;
 
@@ -44,7 +44,7 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><d
 /** `read`: only shows, without what is empty; a click opens the sheet beside the story. */
 export function Facts({ id, read }: { id: string; read?(sheet: string): void }) {
   const d = useData(), kind = kindOfPage(d, id), p = rowOf(d, id)!; useTexts();
-  if (kind === 'location' || kind === 'character' || kind === 'term') return <SheetFacts s={p as Sheet} read={!!read} />;
+  if (hasName(kind)) return <SheetFacts s={p as Sheet} read={!!read} />;
   if (!['scene', 'section', 'chapter', 'context'].includes(kind)) return null;
   // While reading, a chapter or a section only names who comes or leaves with it: its scenes show the others.
   const scene = kind === 'scene', cast = castAt(d, id).filter((x) => !read || (x.here && (scene || !!x.move))), places = placesOf(d, id), more = read || scene ? [] : later(d, id), why = (p as Scene).why ?? '', learns = (scene ? [p as Scene] : read ? [] : scenesOf(d, id).filter((x) => x.cut !== 'cut')).flatMap((of) => itemsOf(d, of.id).filter((x) => x.label).map((x) => ({ ...x, of }))), said = (x: There) => [turn(x, kind), x.when && (x.when.length ? whenLabel(d, x.when) : 'on some paths')].filter(Boolean).join(', ');
@@ -92,8 +92,8 @@ function Traits({ s, read }: { s: Sheet; read?: boolean }) {
     {!x.detail && <IconButton icon={X} size={13} label={`Remove ${x.label || 'this detail'}`} onClick={() => remove('items', x.id)} />}</div>)}
     <Menu className={list.length ? 'icon' : 'btn quiet'} label="Add to the identity" button={list.length ? <Plus size={16} /> : <><IdCard size={16} />Last name, age, race…</>}>{TRAITS.map(([t], i) => !list.some((x) => x.label === t) && <Item key={t} onClick={() => add(t, place(i))}>{t}</Item>)}<hr /><Item icon={Plus} onClick={() => add('', Math.max(PLACES, ...list.map((x) => x.ord)) + 1)}>Something else</Item></Menu></div>;
 }
-const TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
-/** What a character would say, their titles, other names and identity. The forms of a word. Of a location: what kind of place it is, and what has to be found there. */
+const BEASTS = ['Beast', 'Undead', 'Demon', 'Dragon', 'Spirit', 'Elemental', 'Insect', 'Plant', 'Machine', 'Humanoid'], TYPES = ['Safe area', 'Town', 'Dungeon', 'Wilderness', 'Hub', 'Boss arena', 'Secret area', 'Interior'];
+/** What a character would say, their titles, other names and identity. The forms of a word. Of a monster: how dangerous it is and what kind. Of a location: what kind of place it is, and what has to be found there. */
 export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
   const d = useData();
   if (s.kind === 'character') return <>
@@ -103,6 +103,11 @@ export function SheetFacts({ s, read }: { s: Sheet; read?: boolean }) {
       {(!read || !!s.aka?.length) && <Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Pseudonym, nickname…" /></Fact>}
       {(!read || itemsOf(d, s.id).some((x) => x.detail)) && <Fact name="Identity"><Traits s={s} read={read} /></Fact>}</dl>}</>;
   if (s.kind === 'term') return read && !s.aka?.length ? null : <dl className="facts"><Fact name="Other forms"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Plural, short form…" /></Fact></dl>;
+  if (s.kind === 'monster') { const rank = s.rank ?? 'normal'; return <dl className="facts">
+    <Fact name="Rank">{read ? <span className="tag">{RANKS[rank]}</span> : <Menu label="Rank" button={<>{RANKS[rank]}<ChevronDown size={14} /></>}>{(Object.keys(RANKS) as (keyof typeof RANKS)[]).map((r) => <Item key={r} on={r === rank} hint={r === rank && <Check size={14} />} onClick={() => edit(s.id, { rank: r })}>{RANKS[r]}</Item>)}</Menu>}</Fact>
+    {(!read || !!s.tags?.length) && <Fact name="Type"><Tags id={s.id} read={read} tags={s.tags ?? []} known={[...BEASTS, ...sheetsOf(d, s.story, 'monster').flatMap((x) => x.tags ?? [])]} hint="Beast, undead, machine…" /></Fact>}
+    {(!read || !!s.aka?.length) && <Fact name="Also called"><Tags id={s.id} as="aka" read={read} tags={s.aka ?? []} known={[]} hint="Plural, nickname…" /></Fact>}
+  </dl>; }
   return <dl className="facts">
     {(!read || !!s.tags?.length) && <Fact name="Type"><Tags id={s.id} read={read} tags={s.tags ?? []} known={[...TYPES, ...sheetsOf(d, s.story, 'location').flatMap((x) => x.tags ?? [])]} hint="Town, dungeon, safe area…" /></Fact>}
     {(!read || itemsOf(d, s.id).some((x) => x.label)) && <Fact name="Facilities"><Lines of={s} read={read} what="Facility" ask="What has to be found there?" hint="Shop, save point, way out…" /></Fact>}

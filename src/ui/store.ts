@@ -102,7 +102,7 @@ export const stamp = () => ({ at: Date.now(), by: me().name });
 
 export const rowOf = M.pageOf;
 export const kindOfPage = (d: M.Data, id: string) => d.sheets.get(id)?.kind ?? (d.scenes.has(id) ? 'scene' : d.sections.has(id) ? 'section' : d.chapters.has(id) ? (d.chapters.get(id)!.before ? 'context' : 'chapter') : 'story');
-export function edit(id: string, p: Partial<M.Scene & M.Section & Pick<M.Sheet, 'aka' | 'titles' | 'quote'>>, typed = false) {
+export function edit(id: string, p: Partial<M.Scene & M.Section & Pick<M.Sheet, 'aka' | 'titles' | 'quote' | 'rank'>>, typed = false) {
   const t = tableOf(id); if (t) (typed ? typing : act)(() => M.patch(doc, t, id, { ...p, ...stamp() } as never));
 }
 /** The text of a page changed: say when and by whom, outside of the history. */
@@ -129,10 +129,14 @@ export function addChapter(story: string, from?: string): string {
 }
 /** The page about what happened before the story. */
 export const addContext = (story: string) => act(() => M.insert(doc, 'chapters', { story, before: true, title: '', hook: '', ord: 0, ...stamp() }));
-/** A new character, location, word of the glossary or side note, at the end of its list. */
+/** A new character, location, monster, word of the glossary or side note, at the end of its list. */
 export function addSheet(kind: M.Sheet['kind'], title = ''): string {
   const { story } = ui.value, all = M.sheetsOf(now(), story, kind);
-  return act(() => M.insert(doc, 'sheets', { story, kind, title, hook: '', ord: (all.at(-1)?.ord ?? 0) + 1, tint: all.length % 8, ...stamp() }));
+  return act(() => {
+    const on = M.insert(doc, 'sheets', { story, kind, title, hook: '', ord: (all.at(-1)?.ord ?? 0) + 1, tint: all.length % 8, ...stamp() });
+    if (kind === 'monster') ['Description', 'Lore'].forEach((t, i) => M.insert(doc, 'parts', { story, on, title: t, ord: i + 1, ...stamp() }));
+    return on;
+  });
 }
 /** A new subject on the page of a character. `ord`: the usual subjects have the same place on every page. */
 export const addPart = (on: string, title: string, ord: number) => act(() => M.insert(doc, 'parts', { story: rowOf(now(), on)!.story, on, title, ord, ...stamp() }));

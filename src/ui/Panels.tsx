@@ -1,10 +1,10 @@
 // Search, settings, conflicts, deleted pages, tentpoles, and the first minutes with the app.
 import { COLORS } from '../core/bridge.ts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BookA, BookMarked, Check, CircleQuestionMark, Copy, CornerDownRight, FileText, FolderOpen, Hourglass, Image, Layers, Lightbulb, MapPin, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Split, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react';
+import { BookA, BookMarked, Check, CircleQuestionMark, Copy, CornerDownRight, FileText, FolderOpen, Hourglass, Image, Layers, Lightbulb, MapPin, MessageSquare, Plus, RefreshCw, RotateCcw, Save, Search as Glass, Skull, Split, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react';
 import { WHY_KEY, keysOf, keysProblem } from '../core/keys.ts';
 import type { Json } from '../core/merge.ts';
-import { PAGES, STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data } from '../core/model.ts';
+import { PAGES, RANKS, STRUCTURES, conflictsOf, createStory, insert, patch, polesOf, storiesOf, type Conflict, type Data } from '../core/model.ts';
 import { search, type Hit, type HitKind } from '../core/search.ts';
 import { AssistantSettings, HelpSettings } from './Assistant.tsx';
 import { Dialog, IconButton, Item, Menu, Segments, ago, cx, useClock } from './bits.tsx';
@@ -14,7 +14,7 @@ import { Prose, whenLabel } from './Prose.tsx';
 import { about, act, bridge, decide, digest, doc, go, me, net, now, prefs, release, restore, rowOf, setPrefs, toast, typing, useCell, useData, useUi, saveNow } from './store.ts';
 
 const close = () => go({ panel: '' });
-const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], context: ['Before the story', Hourglass], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], character: ['Character', User], location: ['Location', MapPin], term: ['Glossary', BookA], side: ['Side note', Lightbulb], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare], why: ['Explanation', CircleQuestionMark] };
+const KIND: Record<HitKind, [string, LucideIcon]> = { story: ['Story', FileText], context: ['Before the story', Hourglass], chapter: ['Chapter', BookMarked], section: ['Section', Layers], scene: ['Scene', FileText], character: ['Character', User], location: ['Location', MapPin], monster: ['Bestiary', Skull], term: ['Glossary', BookA], side: ['Side note', Lightbulb], choice: ['Choice', Split], note: ['Note', StickyNote], picture: ['Picture', Image], comment: ['Comment', MessageSquare], why: ['Explanation', CircleQuestionMark] };
 const Marked = ({ text, marks }: { text: string; marks: [number, number][] }) => { const out: ReactNode[] = []; let at = 0; for (const [a, b] of marks) { if (a < at) continue; out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>); at = b; } return <>{out}{text.slice(at)}</>; };
 
 export function SearchPanel() {
@@ -23,7 +23,7 @@ export function SearchPanel() {
   const open = (h: Hit) => { const why = h.kind === 'why', comment = h.kind === 'comment', pin = h.kind === 'picture'; go({ panel: pin ? 'board' : '', story: h.story, page: h.page, view: 'page', focus: comment || pin || why ? h.id : '', ...(comment ? { side: true, tab: 'comments' as const } : h.kind === 'note' || why ? { side: true, tab: 'notes' as const } : {}) }); };
   useEffect(() => setAt(0), [q, kind]);
   useEffect(() => { list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [at]);
-  return <Dialog bare title="Search" className="search" onClose={close}><label className="search-box"><Glass size={18} /><input autoFocus value={q} placeholder="Scenes, characters, locations, words, comments…" aria-label="Search" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1)); else if (e.key === 'ArrowUp') setAt((n) => Math.max(0, n - 1)); else if (e.key === 'Enter' && hits[at]) open(hits[at]); else return; e.preventDefault(); }} /></label>
+  return <Dialog bare title="Search" className="search" onClose={close}><label className="search-box"><Glass size={18} /><input autoFocus value={q} placeholder="Scenes, characters, locations, monsters, words, comments…" aria-label="Search" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1)); else if (e.key === 'ArrowUp') setAt((n) => Math.max(0, n - 1)); else if (e.key === 'Enter' && hits[at]) open(hits[at]); else return; e.preventDefault(); }} /></label>
     {kinds.length > 1 && <div className="kinds"><button className={cx('tag', !kind && 'on')} onClick={() => setKind('')}>All {all.length}</button>{kinds.map((k) => <button key={k} className={cx('tag', kind === k && 'on')} onClick={() => setKind(kind === k ? '' : k)}>{KIND[k][0]} {all.filter((h) => h.kind === k).length}</button>)}</div>}
     <div className="hits" ref={list}>{hits.map((h, i) => { const [name, I] = KIND[h.kind]; return <button key={`${h.kind}${h.id}`} className={cx(i === at && 'on')} onClick={() => open(h)} onMouseMove={() => setAt(i)}><I size={16} strokeWidth={1.7} /><span><b>{h.title}</b><small><Marked text={h.line} marks={h.marks} /></small></span><em>{name}{many && h.story !== u.story && `, ${d.stories.get(h.story)?.title}`}</em></button>; })}
       {q.trim() && !hits.length && <p className="empty">Nothing has all of these words. Try fewer of them.</p>}</div></Dialog>;
@@ -78,7 +78,7 @@ function ClientSettings() {
 }
 function SecondWindow() {
   const p = useCell(prefs);
-  return <section><h3>Second window</h3><label className="check"><input type="checkbox" checked={!!p.second} onChange={(e) => setPrefs({ second: e.target.checked })} />Show characters, locations, words and side notes in a second window</label><p className="hint">Good with two screens. A click on a name in the side list shows it there, to read, and your scene stays where it is. Double-click to open its page here.</p></section>;
+  return <section><h3>Second window</h3><label className="check"><input type="checkbox" checked={!!p.second} onChange={(e) => setPrefs({ second: e.target.checked })} />Show characters, locations, monsters, words and side notes in a second window</label><p className="hint">Good with two screens. A click on a name in the side list shows it there, to read, and your scene stays where it is. Double-click to open its page here.</p></section>;
 }
 function Keys() {
   const p = useCell(prefs), keys = p.whyKey ?? WHY_KEY, [on, setOn] = useState(false), [bad, setBad] = useState('');
@@ -101,9 +101,9 @@ function Updates() {
 }
 export function Settings() { const n = useCell(net); return <Dialog title="Settings" className="settings" onClose={close}><You /><SecondWindow /><Keys /><HelpSettings />{n.role === 'server' ? <><AssistantSettings /><ServerSettings /></> : <ClientSettings />}<Updates /></Dialog>; }
 
-const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', titles: 'Titles', quote: 'Quote', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place', url: 'Link', from: 'Start', to: 'End', loop: 'Again and again', plain: 'Only the link', file: 'Picture' };
-const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound', in: 'Here', last: 'Here, then leaves', out: 'Not here' };
-const say = (d: Data, field: string, v: unknown): string => field[0] === '@' ? WORDS[String(v)] ?? 'Nothing changes here' : v === null || v === undefined || v === '' ? 'Empty' : field === 'tutorial' ? (v ? 'With a tutorial' : 'Without a tutorial') : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job'].includes(field) && WORDS[String(v)]) || String(v);
+const FIELDS: Record<string, string> = { title: 'Title', hook: 'One line', body: 'Text', gone: 'Deleted or not', kind: 'Kind', need: 'For the player', cut: 'If time runs out', pole: 'Tentpole', heat: 'Tension', tags: 'Tags', aka: 'Also called', rank: 'Rank', titles: 'Titles', quote: 'Quote', why: 'Why', detail: 'Detail', tutorial: 'Tutorial', ask: 'Question', onlyIf: 'Plays', cover: 'Cover', tint: 'Paper', label: 'Name', effect: 'What it changes', text: 'Text', name: 'Name', job: 'For', at: 'Place', url: 'Link', from: 'Start', to: 'End', loop: 'Again and again', plain: 'Only the link', file: 'Picture' };
+const WORDS: Record<string, string> = { must: 'Mandatory', optional: 'Optional', keep: 'Keep', maybe: 'Can be cut', cut: 'Cut', scene: 'Scene', gap: 'Gap', ending: 'Ending', all: 'Everyone', art: 'Art', level: 'Level design', sound: 'Sound', in: 'Here', last: 'Here, then leaves', out: 'Not here', ...RANKS };
+const say = (d: Data, field: string, v: unknown): string => field[0] === '@' ? WORDS[String(v)] ?? 'Nothing changes here' : v === null || v === undefined || v === '' ? 'Empty' : field === 'tutorial' ? (v ? 'With a tutorial' : 'Without a tutorial') : field === 'gone' ? 'Delete it' : field === 'pole' ? d.poles.get(String(v))?.name ?? 'None' : field === 'onlyIf' ? whenLabel(d, v as string[]) : Array.isArray(v) ? v.join(', ') || 'None' : (['need', 'cut', 'kind', 'job', 'rank'].includes(field) && WORDS[String(v)]) || String(v);
 /** Only the blocks that differ, so that the eye finds the clash at once. */
 function differing(mine: Json, theirs: Json): [Json[], Json[]] { const a = mine.content ?? [], b = theirs.content ?? [], ka = new Set(a.map((x) => JSON.stringify(x))), kb = new Set(b.map((x) => JSON.stringify(x))); return [a.filter((x) => !kb.has(JSON.stringify(x))), b.filter((x) => !ka.has(JSON.stringify(x)))]; }
 function Clash({ c }: { c: Conflict }) {
@@ -118,7 +118,7 @@ export function Conflicts() {
 
 export function Trash() {
   const d = useData(), u = useUi(), gone = PAGES.flatMap((t) => [...d[t].values()].filter((x) => x.gone && (t === 'stories' || x.story === u.story)).map((x) => ({ t, x }))).sort((a, b) => b.x.gone! - a.x.gone!);
-  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{{ stories: 'Story', chapters: d.chapters.get(x.id)?.before ? 'Before the story' : 'Chapter with everything in it', sections: 'Section with its scenes', scenes: 'Scene', sheets: { character: 'Character', location: 'Location', term: 'Word of the glossary', note: 'Side note' }[d.sheets.get(x.id)?.kind ?? 'note'] }[t]}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { restore(x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
+  return <Dialog title="Deleted pages" onClose={close}>{gone.map(({ t, x }) => <div className="line-item" key={x.id}><span><b>{titleOf(x)}</b><small>{{ stories: 'Story', chapters: d.chapters.get(x.id)?.before ? 'Before the story' : 'Chapter with everything in it', sections: 'Section with its scenes', scenes: 'Scene', sheets: { character: 'Character', location: 'Location', monster: 'Monster', term: 'Word of the glossary', note: 'Side note' }[d.sheets.get(x.id)?.kind ?? 'note'] }[t]}, deleted {ago(x.gone!)}</small></span><button className="btn" onClick={() => { restore(x.id); go({ story: x.story, page: x.id }); }}><RotateCcw size={16} />Restore</button></div>)}{!gone.length && <p className="empty">Nothing was deleted.</p>}</Dialog>;
 }
 
 export function Poles() {

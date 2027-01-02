@@ -1,6 +1,6 @@
 // What the model on the server is asked, and how its answers are read. The window asks, the server writes the messages: only a text and what the story knows about it go over.
 import { castAt, placesOf } from './cast.ts';
-import { chapterNumber, chapterOf, contextOf, itemsOf, optionsOf, pageOf, scenesOf, sheetsOf, whysOn, wordsOf, type Data, type Scene, type Sheet } from './model.ts';
+import { RANKS, chapterNumber, chapterOf, contextOf, hasName, itemsOf, optionsOf, pageOf, scenesOf, sheetsOf, whysOn, wordsOf, type Data, type Scene, type Sheet } from './model.ts';
 import type { Named } from './names.ts';
 import { fold } from './text.ts';
 
@@ -37,7 +37,7 @@ export const languageOf = (text: string): 'French' | 'English' => ((text.match(F
 /** The model writes in this order: it says why before it says what kind of mistake it is. “style” is for what it only would have written otherwise, and nobody gets to see that. */
 const MISTAKES = { type: 'object', properties: { mistakes: { type: 'array', maxItems: 20, items: { type: 'object', properties: { quote: { type: 'string' }, fix: { type: 'string' }, why: { type: 'string' }, kind: { type: 'string', enum: ['spelling', 'grammar', 'vocabulary', 'style'] } }, required: ['quote', 'fix', 'why', 'kind'], additionalProperties: false } } }, required: ['mistakes'], additionalProperties: false };
 const SUM = { type: 'object', properties: { title: { type: 'string' }, line: { type: 'string' } }, required: ['title', 'line'], additionalProperties: false };
-const WHAT: Record<string, string> = { scene: 'a scene', section: 'a section, with its scenes', chapter: 'a chapter, with its scenes', context: 'what happened before the story starts', story: 'the whole story, with its scenes', character: 'a character', location: 'a location', term: 'a word of the glossary', note: 'a side note of the writers' };
+const WHAT: Record<string, string> = { scene: 'a scene', section: 'a section, with its scenes', chapter: 'a chapter, with its scenes', context: 'what happened before the story starts', story: 'the whole story, with its scenes', character: 'a character', location: 'a location', monster: 'a monster', term: 'a word of the glossary', note: 'a side note of the writers' };
 const str = (v: unknown, most: number) => (typeof v === 'string' ? v.slice(0, most) : '');
 
 /** The messages for the model. What comes from the network is cut to size, never trusted. */
@@ -61,7 +61,7 @@ Check every word, then answer. If nothing is wrong, answer with an empty list. T
     return { most: 300, messages: [{ role: 'system', content: `You are a dictionary. Give the usual meanings of a word or an expression in ${lang}, written in ${lang}: one to three short definitions, the most common first, one on each line, each starting with the part of speech in brackets. Only the definitions, in plain text. If you do not know the word, or if it is not a real word, answer only: ?` }, { role: 'user', content: `${word}${line ? `\n\nThe word is taken from: ${line}` : ''}` }] };
   }
   if (kind === 'sum') {
-    const a = ask as Asks['sum'], text = str(a.text, 30000), lang = languageOf(text), what = Object.hasOwn(WHAT, a.kind) ? WHAT[a.kind] : 'a page', still = ['character', 'location', 'term', 'note'].includes(a.kind);
+    const a = ask as Asks['sum'], text = str(a.text, 30000), lang = languageOf(text), what = Object.hasOwn(WHAT, a.kind) ? WHAT[a.kind] : 'a page', still = hasName(a.kind) || a.kind === 'note';
     return { schema: SUM, free: true, most: 300, messages: [{ role: 'system', content: `You help the writers of a video game to label the pages of their scenario. You get ${what}. Give:
 - "title": a title of one to five words, made of what is particular to this text, as in the table of contents of a novel. No full stop, no quotation marks, no number, and not the word “scene”, “section” or “chapter”.
 - "line": ${still ? 'who or what it is, with what makes it special' : 'what it comes down to: who does what, and what is different at the end'}, in one full sentence of at most 20 words, in the present tense, as to a colleague who has not read it.
@@ -153,11 +153,11 @@ export function contextFor(d: Data, id: string, text: (id: string) => string): s
   const page = pageOf(d, id); if (!page) return ''; const { story } = page, of = d.stories.get(story)!, out: string[] = [], add = (...l: (string | false | undefined)[]) => { const s = l.filter(Boolean).join('\n'); if (s) out.push(s); };
   const scenes = scenesOf(d, story).filter((s) => s.cut !== 'cut' || s.id === id), here = scenes.findIndex((s) => s.id === id), title = (p: { title: string }) => p.title || 'Untitled', line = (name: string, about: string) => `${name}${about ? `: ${clip(about, 300)}` : ''}`;
   const present = new Set([...castAt(d, id).filter((x) => x.here).map((x) => x.who.id), ...placesOf(d, id).map((s) => s.id)]), words = fold(wordsOf(d, id, text));
-  const sheet = (s: Sheet) => { const near = present.has(s.id) || s.id === id || [s.title, ...(s.aka ?? [])].some((n) => n && words.includes(fold(n))); return `- ${line(`${title(s)}${s.aka?.length ? ` (also called ${s.aka.join(', ')})` : ''}`, [s.hook, s.titles?.length && `Titles: ${s.titles.join(', ')}`, s.quote && `Says things like: “${clip(s.quote, 300)}”`, s.tags?.join(', '), itemsOf(d, s.id).filter((x) => x.label && (x.detail || s.kind !== 'character')).map((x) => (s.kind === 'character' ? `${x.label}: ${x.detail}` : x.label)).join(', ')].filter(Boolean).join('. '))}${near && wordsOf(d, s.id, text) ? ` ${clip(wordsOf(d, s.id, text), 1500)}` : ''}`; };
+  const sheet = (s: Sheet) => { const near = present.has(s.id) || s.id === id || [s.title, ...(s.aka ?? [])].some((n) => n && words.includes(fold(n))); return `- ${line(`${title(s)}${s.aka?.length ? ` (also called ${s.aka.join(', ')})` : ''}`, [s.kind === 'monster' && RANKS[s.rank ?? 'normal'], s.hook, s.titles?.length && `Titles: ${s.titles.join(', ')}`, s.quote && `Says things like: “${clip(s.quote, 300)}”`, s.tags?.join(', '), itemsOf(d, s.id).filter((x) => x.label && (x.detail || s.kind !== 'character')).map((x) => (s.kind === 'character' ? `${x.label}: ${x.detail}` : x.label)).join(', ')].filter(Boolean).join('. '))}${near && wordsOf(d, s.id, text) ? ` ${clip(wordsOf(d, s.id, text), 1500)}` : ''}`; };
   const list = (name: string, kind: Sheet['kind']) => { const l = sheetsOf(d, story, kind); add(l.length > 0 && `## ${name}\n${clip(l.sort((a, b) => Number(present.has(b.id)) - Number(present.has(a.id))).map(sheet).join('\n'), 7000)}`); };
   add(`# ${line(title(of), of.hook)}`, id !== story && clip(text(story), 1200));
   for (const c of contextOf(d, story)) if (c.id !== id) add(`## Before the story: ${line(title(c), c.hook)}`, clip(text(c.id), 2500));
-  list('Glossary of the team', 'term'); list('Characters', 'character'); list('Locations', 'location'); list('Side notes', 'note');
+  list('Glossary of the team', 'term'); list('Characters', 'character'); list('Locations', 'location'); list('Monsters', 'monster'); list('Side notes', 'note');
   let chapter = ''; const plan: string[] = [], then: string[] = [];
   scenes.forEach((s, i) => { const l = here >= 0 && i > here ? then : plan; const c = chapterOf(d, s.id), if_ = s.onlyIf.map((o) => d.options.get(o)?.label).filter(Boolean); if (c && c.id !== chapter) { chapter = c.id; l.push(`${chapterNumber(d, c)}, ${line(title(c), c.hook)}`); } l.push(`${i === here ? '- (THE PASSAGE IS IN THIS SCENE) ' : '- '}${line(title(s), s.hook)}${if_.length ? ` [only after the answer: ${if_.join(' or ')}]` : ''}`); });
   add(`## The scenes in order\n${clip(plan.join('\n'), 6000)}`); if (then.length) add(`## Later in the story. A secret for the reader\n${clip(then.join('\n'), 4000)}`);

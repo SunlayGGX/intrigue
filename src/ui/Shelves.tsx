@@ -1,8 +1,8 @@
-// What is true for the whole story, always at hand: characters, locations, the words of the team and side notes. A name opens its page, and shows a card under the mouse. Nothing opens inside the list, so it stays short.
+// What is true for the whole story, always at hand: characters, locations, monsters, the words of the team and side notes. A name opens its page, and shows a card under the mouse. Nothing opens inside the list, so it stays short.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, PenLine, Plus } from 'lucide-react';
 import { castAt, placesOf } from '../core/cast.ts';
-import { coverOf, letterOf, pinsOf, sheetsOf, type Sheet } from '../core/model.ts';
+import { RANKS, byLetter, coverOf, letterOf, pinsOf, sheetsOf, type Sheet } from '../core/model.ts';
 import { Badge, Glance, SheetFacts, nameOf } from './Cast.tsx';
 import { Inspirations } from './Inspiration.tsx';
 import { useNames } from './Names.tsx';
@@ -13,7 +13,7 @@ import { Lightbox } from './Page.tsx';
 import { IconButton, Pic, cx } from './bits.tsx';
 import { about, addSheet, digest, fold, go, markSeen, newsOf, openSheet, prefs, useCell, useData, useTexts, useUi } from './store.ts';
 
-const SHELVES: [Sheet['kind'], string][] = [['character', 'Characters'], ['location', 'Locations'], ['term', 'Glossary'], ['note', 'Side notes']];
+const SHELVES: [Sheet['kind'], string][] = [['character', 'Characters'], ['location', 'Locations'], ['monster', 'Bestiary'], ['term', 'Glossary'], ['note', 'Side notes']];
 
 /** One sheet beside the reader or in the second window, in place of the list, with a way back and to the next one. */
 export function SheetRead({ s }: { s: Sheet }) {
@@ -33,7 +33,7 @@ export function SheetRead({ s }: { s: Sheet }) {
     {big && <Lightbox pins={pictures} at={big} onClose={() => setBig('')} onMove={setBig} />}
   </article>;
 }
-export const WORD: Record<Sheet['kind'], string> = { character: 'character', location: 'location', term: 'word', note: 'side note' };
+export const WORD: Record<Sheet['kind'], string> = { character: 'character', location: 'location', monster: 'monster', term: 'word', note: 'side note' };
 
 /** `page`: who is not on it is shown fainter. `read`: nothing can be changed. `row`: what makes the rows draggable. */
 export function Shelves({ page, read, row }: { page: string; read?: boolean; row?(s: Sheet, i: number): HTMLAttributes<HTMLElement> }) {
@@ -49,7 +49,7 @@ export function Shelves({ page, read, row }: { page: string; read?: boolean; row
     return <section key={kind} className="shelf">
       <div className="row head"><button className="fold" aria-expanded={!shut} aria-label={`${shut ? 'Expand' : 'Collapse'} ${title}`} onClick={() => fold([kind], !shut)}><ChevronRight size={15} /></button><button className="name" onClick={() => fold([kind], !shut)}><span>{title}</span></button>{all.length > 0 && <small>{all.length}</small>}{!read && <IconButton icon={Plus} size={15} label={`Add a ${WORD[kind]}`} onClick={() => add()} />}</div>
       {!shut && all.map((s, i) => {
-        const letter = kind === 'term' ? letterOf(s.title) : '', head = letter && letter !== (i ? letterOf(all[i - 1].title) : '') && <h5 className="letter">{letter}</h5>, { className, ...drag } = (kind !== 'term' && row?.(s, i)) || {}, note = (s.tags ?? s.aka)?.[0], news = newsOf(p, s) && <b className="news" title="New to you, or changed since you read it" />, look = cx('row entry', some && !here.has(s.id) && 'away', !read && page === s.id && 'on', className);
+        const letter = byLetter(kind) ? letterOf(s.title) : '', head = letter && letter !== (i ? letterOf(all[i - 1].title) : '') && <h5 className="letter">{letter}</h5>, { className, ...drag } = (!byLetter(kind) && row?.(s, i)) || {}, note = s.rank && s.rank !== 'normal' ? RANKS[s.rank] : (s.tags ?? s.aka)?.[0], news = newsOf(p, s) && <b className="news" title="New to you, or changed since you read it" />, look = cx('row entry', some && !here.has(s.id) && 'away', !read && page === s.id && 'on', className);
         if (read) return <Fragment key={s.id}>{head}<button className={look} onClick={() => openSheet(s.id)}><Badge of={s} size={36} /><span><b>{nameOf(s)}</b>{(s.hook || note) && <small>{s.hook || note}</small>}</span>{news}</button></Fragment>;
         return <Fragment key={s.id}>{head}<button {...drag} className={look} style={peek === s.id ? { anchorName: '--peek' } as CSSProperties : undefined} onClick={() => { hide(); if (p.second) openSheet(s.id); else go({ page: s.id, view: 'page' }); }} onDoubleClick={() => go({ page: s.id, view: 'page' })} onContextMenu={menuFor(s.id)} onPointerDown={hide} onPointerEnter={() => soon(s.id, seen ? 40 : 350)} onPointerLeave={() => soon('', 120)}><Badge of={s} /><span>{nameOf(s)}</span><small>{note}{news}</small></button></Fragment>;
       })}
