@@ -7,15 +7,20 @@ import { Placeholder } from '@tiptap/extensions';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from '@tiptap/react';
 import { AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, ChevronDown, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MessageSquarePlus, Minus, Quote, RemoveFormatting, SpellCheck, Split, Strikethrough, Trash2, Underline } from 'lucide-react';
 import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
+import type { DOMSerializer, Fragment } from '@tiptap/pm/model';
 import type * as Y from 'yjs';
-import { newId, optionsOf, scenesOf } from '../core/model.ts';
+import { castAt } from '../core/cast.ts';
+import { asText, pasted, someWords, wholeLines, withNames, withoutNames } from '../core/lines.ts';
+import { newId, optionsOf, scenesOf, sheetsOf } from '../core/model.ts';
+import { called } from '../core/names.ts';
 import { Picture, Speech, Variant, extensions } from '../core/schema.ts';
 import { IconButton, Item, Menu, Pic, cx } from './bits.tsx';
+import { Badge } from './Cast.tsx';
 import { Field } from './Field.tsx';
 import { mistakesIn, proof, reading } from './Proof.tsx';
 import { names, remark as markNames, useNames } from './Names.tsx';
 import { whenLabel } from './Prose.tsx';
-import { aware, keepFile, me, net, pickFiles, prefs, setPrefs, toast, touched, undo, useCell, useData, useUi } from './store.ts';
+import { aware, keepFile, kindOfPage, me, net, pickFiles, prefs, setPrefs, toast, touched, undo, useCell, useData, useUi } from './store.ts';
 
 function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNode, editor }: NodeViewProps) {
   return <NodeViewWrapper as="figure" className={cx('in-text', selected && 'selected')} data-drag-handle>
@@ -24,8 +29,16 @@ function PictureView({ node: { attrs: a }, updateAttributes, selected, deleteNod
     <IconButton icon={Trash2} label="Remove from the text" className="float" onClick={deleteNode} />
   </NodeViewWrapper>;
 }
-function SpeechView({ node, updateAttributes, editor }: NodeViewProps) {
-  return <NodeViewWrapper className="speech"><input spellCheck={false} value={node.attrs.who} placeholder="WHO" aria-label="Who speaks" contentEditable={false} size={Math.max(4, node.attrs.who.length)} onChange={(e) => updateAttributes({ who: e.target.value.toUpperCase() })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor.commands.focus(); } e.stopPropagation(); }} /><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
+/** Who says a line: one of the characters who are there, or a name that somebody types, such as a voice on the radio. */
+function SpeechView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
+  const d = useData(), u = useUi(), page = u.page || u.story, who = node.attrs.who as string, is = called(d, u.story, 'character', who), there = ['scene', 'section', 'chapter', 'context'].includes(kindOfPage(d, page));
+  // A page that is not a part of the story has nobody in it: there it can be anybody.
+  const people = (there ? castAt(d, page).filter((x) => x.here).map((x) => x.who) : sheetsOf(d, u.story, 'character')).filter((s) => s.title);
+  const say = (name: string) => { undo.stopCapturing(); updateAttributes({ who: name.trim().toUpperCase() }); const at = getPos(); if (at !== undefined) editor.commands.focus(at + node.nodeSize - 1); };
+  return <NodeViewWrapper className="speech"><div className="speaker" contentEditable={false}><Menu className="" button={<>{who || 'WHO'}<ChevronDown size={12} /></>} label="Who speaks">{(close) => <>
+    {people.map((s) => <Item key={s.id} on={s.id === is} hint={s.id === is && <Check size={14} />} onClick={() => say(s.title)}><span className="whose"><Badge of={s} />{s.title}</span></Item>)}
+    {!people.length && <p className="hint pad">{there ? 'Nobody is here yet. Add characters next to “Who”, above the text.' : 'There are no characters yet.'}</p>}
+    <form className="link-form" onSubmit={(e) => { e.preventDefault(); say(String(new FormData(e.currentTarget).get('who'))); close(); }}><input name="who" spellCheck={false} defaultValue={is ? '' : who} placeholder="Somebody else" aria-label="Name of somebody else" /><button className="btn main">Set</button></form></>}</Menu></div><NodeViewContent<'p'> as="p" /></NodeViewWrapper>;
 }
 function VariantView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const d = useData(), when = node.attrs.when as string[];
@@ -94,7 +107,7 @@ const Shared = Collaboration.extend({ addProseMirrorPlugins() {
 
 /** `id`: the page. `onUse`: its tools are somewhere else, for several texts; called when it is ready, and when somebody writes in it. */
 export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id: string; body: Y.XmlFragment; /** Shown while it is empty. */ hint?: string; onRemark: OnRemark; onPick(remark: string): void; onUse?(editor: Core, writing: boolean): void; focus: string }) {
-  const pick = useRef(onPick), soon = useRef(0), find = useNames(id), all = useNames(), named = useRef(find), every = useRef(all); pick.current = onPick; named.current = find; every.current = all;
+  const pick = useRef(onPick), soon = useRef(0), /** Does what is being copied go with the names of who speaks? */ withWho = useRef(true), find = useNames(id), all = useNames(), named = useRef(find), every = useRef(all); pick.current = onPick; named.current = find; every.current = all;
   const editor = useEditor({
     extensions: [
       ...extensions.map((e) => (e.name === 'picture' ? Picture.extend({ addNodeView: () => ReactNodeViewRenderer(PictureView) }) : e.name === 'speech' ? Speech.extend({ addNodeView: () => ReactNodeViewRenderer(SpeechView) }) : e.name === 'variant' ? Variant.extend({ addNodeView: () => ReactNodeViewRenderer(VariantView) }) : e)),
@@ -107,6 +120,9 @@ export function Editor({ id, body, onRemark, onPick, onUse, focus, hint }: { id:
     editorProps: {
       attributes: { class: 'prose', 'aria-label': 'Text', spellcheck: 'false' },
       handleClick: (_v, _p, e) => { const r = (e.target as HTMLElement).closest<HTMLElement>('[data-remark]'); if (r) pick.current(r.dataset.remark!); return false; },
+      transformCopied: (s, v) => { withWho.current = !someWords(v.state.selection); return withWho.current ? wholeLines(s) : s; },
+      clipboardSerializer: { serializeFragment: (f: Fragment, o?: object) => (withWho.current ? withNames : withoutNames).serializeFragment(f, o) } as DOMSerializer, clipboardTextSerializer: (s) => asText(s.content, withWho.current),
+      transformPasted: (s, v) => pasted(s, v.state.selection),
       handlePaste: (v, e) => files(v.state.selection.from, e.clipboardData), handleDrop: (v, e, _s, moved) => !moved && files(v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? v.state.selection.from, e.dataTransfer),
     },
   }, [body]);

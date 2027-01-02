@@ -27,7 +27,7 @@ Plan the story of a game as a map of chapters, scenes, choices and pictures, tog
 | **Outline** | The whole tree on the left. Close the chapters and sections you do not need now, drag to reorder, right-click to open, add, split or delete. |
 | **Rhythm** | The tension of the story over its tentpoles (three acts, hero's journey, four parts, or your own), and a list of the places where it sags. |
 | **Reader** | Full screen, one idea at a time, with pictures and playable choices. A short version in one line per scene, which the whole story leaves out. A version with only what is new to you. Notes filtered for art, level design or sound. Characters, locations, monsters and side notes open beside the story with <kbd>C</kbd>. |
-| **Pages** | Bold, italic, fonts, sizes, colors, links, lists, pictures and videos in the text. Type `/Mira: ` at the start of a line for dialogue. Undo and redo everywhere. |
+| **Pages** | Bold, italic, fonts, sizes, colors, links, lists, pictures and videos in the text. Type `/Mira: ` at the start of a line for dialogue. Click the name above a line to give it to another character of the scene. Copied lines keep the name of who says them, also in other programs. Undo and redo everywhere. |
 | **Inspiration** | Paste links on any page: stories, chapters, sections, scenes, characters, locations, monsters, words and side notes. A YouTube video gets its title and picture, and plays right there: from a start to an end that you choose, once or again and again. Or keep it as a link. Readers see the videos with the title of the scene. |
 | **Moodboards, notes, comments** | On every story, chapter, section, scene, character, location and monster. Comments also on selected words. |
 | **Search** | Scenes, characters, locations, monsters, text, notes, comments and tags, with <kbd>Ctrl</kbd> <kbd>K</kbd>. |
@@ -105,7 +105,7 @@ Node 24 and, for the installer, [Inno Setup 6](https://jrsoftware.org/isdl.php).
 npm install
 npm test                 # merging, story flow, server, clients and assistant over real sockets
 npm run package:win      # release/Intrigue-setup.exe     (-- --dir: only the app)
-node tests/app/together.mjs   # also write.mjs, words.mjs, look.mjs: drive the packaged app (INTRIGUE_EXE)
+node tests/app/together.mjs   # also write.mjs, talk.mjs, words.mjs, look.mjs: drive the packaged app (INTRIGUE_EXE)
 ```
 
 `src/core` holds the story model and the merge, `src/main` the server, the client link and the window, `src/ui` the interface. MIT License.

@@ -17,7 +17,8 @@ export const SAYS = /^\/(\p{L}[\p{L}\p{N} .'’()-]{0,30}): $/u;
 export const Speech = Node.create({
   name: 'speech', group: 'block', content: 'inline*', defining: true,
   addAttributes: () => ({ who: { default: '', parseHTML: (e) => e.getAttribute('data-who') ?? '', renderHTML: (a) => ({ 'data-who': a.who }) } }),
-  parseHTML: () => [{ tag: 'p[data-who]', priority: 60 }],
+  // Also what somebody copied from the reader: the name is in front of the words there.
+  parseHTML: () => [{ tag: '[data-who] > b', ignore: true, priority: 61 }, { tag: '[data-who]', priority: 60, contentElement: (e) => (e as HTMLElement).querySelector('p') ?? (e as HTMLElement) }],
   renderHTML: ({ HTMLAttributes }) => ['p', mergeAttributes(HTMLAttributes, { class: 'speech' }), 0],
   addInputRules() { return [textblockTypeInputRule({ find: SAYS, type: this.type, getAttributes: (m) => ({ who: m[1].trim().toUpperCase() }) })]; },
   addKeyboardShortcuts() {

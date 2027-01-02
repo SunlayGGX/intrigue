@@ -514,7 +514,12 @@ span.why-note { display: block; max-width: 60ch; letter-spacing: normal; text-al
 .prose figcaption, .caption { font: 13px/1.4 var(--ui); color: var(--soft); margin-top: 6px; }
 .prose .is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--faint); float: left; height: 0; pointer-events: none; }
 .speech { padding: 0 12%; }
-.speech > b, .speech > input { display: block; font: 600 12.5px/1.4 var(--ui); letter-spacing: 0.05em; color: var(--soft); border: 0; background: none; padding: 0; height: auto; width: auto; }
+.speech > b, .speaker > button { display: block; font: 600 12.5px/1.4 var(--ui); letter-spacing: 0.05em; color: var(--soft); }
+.speaker { width: fit-content; }
+.whose { display: flex; align-items: center; gap: 9px; }
+.speaker > button { display: flex; align-items: center; gap: 3px; margin-left: -6px; padding: 1px 4px 1px 6px; border-radius: 6px; }
+.speaker > button:is(:hover, [aria-expanded='true']) { background: var(--raise); color: var(--ink); }
+.speaker > button > svg { opacity: 0.6; }
 .speech > p { margin: 0; }
 .variant { position: relative; border-left: 3px solid var(--thread); padding: 4px 0 4px 18px; }
 .when, .when-pick { display: inline-flex; align-items: center; gap: 6px; font: 550 12.5px/1.6 var(--ui); color: var(--thread); }

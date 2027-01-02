@@ -32,7 +32,7 @@ function wordAt(s: string, at: number): [number, number] | null {
   }
   return null;
 }
-const letters = (e: Element) => { const l: Text[] = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const x = n.parentElement!.closest('.caret, .why-at, .why-note, .when, figcaption'); if (!x || x.contains(e)) l.push(n as Text); } return l; };
+const letters = (e: Element) => { const l: Text[] = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const x = n.parentElement!.closest('.caret, .why-at, .why-note, .when, .speaker, figcaption'); if (!x || x.contains(e)) l.push(n as Text); } return l; };
 const words = (e: Element) => letters(e).map((n) => n.data).join('');
 const blockOf = (n: Node) => { let e = n instanceof HTMLElement ? n : n.parentElement!; while (e.parentElement && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
 const place = (n: Text, at: number): Place => { const b = blockOf(n), l = letters(b), block = words(b); return { block, at: l.slice(0, l.indexOf(n)).reduce((k, x) => k + x.length, at), nth: [...(b.closest('.prose') ?? b).querySelectorAll('p, h1, h2, h3, h4')].filter((x) => words(x) === block).indexOf(b) }; };
@@ -46,7 +46,7 @@ function spotAt(e?: MouseEvent): Spot | null {
   const typo = el.closest<HTMLElement>('.typo') ?? undefined, line = el.closest<HTMLElement>('[data-field]');
   const page = el.closest<HTMLElement>('[data-page]')?.dataset.page || ui.value.page || ui.value.story, mistake = el.closest<HTMLElement>('.mistake') ?? undefined, body = el.closest<HTMLElement>('[data-body]')?.dataset.body ?? page;
   const make = (text: string, line: string, box: Box): Spot | null => (text.trim() ? { text: text.trim().slice(0, 2000), word: text.trim().length <= 60 && !/[.!?\n]/.test(text.trim()) && text.trim().split(/\s+/).length <= 4, line: line.slice(0, 4000), page, body, box, inside: insideOf(el), mistake, typo } : null);
-  if (el instanceof HTMLInputElement) { const w = el.closest('.speech') && wordAt(el.value, el.selectionStart ?? 0); return w ? make(el.value.slice(...w), el.value, el.getBoundingClientRect()) : null; } // who speaks
+  if (el instanceof HTMLInputElement) return null;
   const inside = (r: DOMRect) => !e || e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2;
   let range = chosen && !chosen.collapsed && [...chosen.getClientRects()].some(inside) ? chosen : null;
   if (!range) {
@@ -62,7 +62,7 @@ function spotAt(e?: MouseEvent): Spot | null {
   const from = place(part[0].t, part[0].a), last = part.at(-1)!, to = place(last.t, last.z), rects = [...range.getClientRects()], spot = make(range === chosen ? sel!.toString() : part.map((x) => x.t.data.slice(x.a, x.z)).join(''), [...new Set(part.map((x) => blockOf(x.t)))].map(words).join('\n'), rects.find(inside) ?? range.getBoundingClientRect());
   const note = el.closest('.why-note'); // an explanation has lines of its own, and they can be explained too
   if (spot && line?.contains(root) && (!note || note.contains(line))) { const all = letters(line), i = all.indexOf(part[0].t); return { ...spot, field: { of: line.dataset.field!, nth: nthOf(all.map((n) => n.data).join(''), spot.text, all.slice(0, i).map((n) => n.data).join('') + part[0].t.data.slice(0, part[0].a)) } }; }
-  return spot && (!line && !el.closest('.field, .why-note, .speech > b') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
+  return spot && (!line && !el.closest('.field, .why-note, .speech > b, .speaker') && el.closest('.tiptap, .say-it .prose, .sheet .prose') ? { ...spot, from, to } : spot);
 }
 
 let spot: Spot | null = null;

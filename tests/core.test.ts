@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import { contextFor, detailsFor, languageOf, promptFor, readMistakes, readSum, secondReading } from '../src/core/assistant.ts';
 import { castAt, isThere, later, moveFor, placesOf } from '../src/core/cast.ts';
 import { layout, pathFor, structure } from '../src/core/flow.ts';
 import { WHY_KEY, keysOf, keysProblem } from '../src/core/keys.ts';
+import { asText, pasted, someWords, wholeLines } from '../src/core/lines.ts';
 import { clock, partOf, readLink, seconds } from '../src/core/links.ts';
 import { mergeApart, mergeText, readBody, settle, writeBody, type Json } from '../src/core/merge.ts';
 import { around, bodyOf, chapterNumber, chaptersOf, commentsOn, conflictsOf, contextOf, createStory, insert, inspirationsOf, isLive, letterOf, linkTo, newScene, ordAt, partsOf, patch, readAll, scenesOf, sectionsOf, sheetsOf, whysOn, type Move, type Scene, type Sheet } from '../src/core/model.ts';
@@ -210,6 +212,22 @@ test('two people who add different characters to one scene apart do not clash', 
   assert.equal(mergeApart(schema, base, mine, theirs, 'Ana'), 0); assert.deepEqual(castAt(readAll(mine), f.a).map((x) => x.who.title), ['Noor', 'Ilan']);
 });
 
+test('a copied line of dialogue keeps who says it', () => {
+  const say = (who: string, text?: string): Json => ({ type: 'speech', attrs: { who }, content: text ? [{ type: 'text', text }] : undefined }), of = (...content: Json[]) => schema.nodeFromJSON({ type: 'doc', content });
+  const show = (n: ReturnType<typeof of>): string => n.content.content.map((c) => (c.type.name === 'variant' ? `{${show(c)}}` : `${c.attrs.who ? `${c.attrs.who}: ` : ''}${c.textContent}`)).join(' | ');
+  const select = (d: ReturnType<typeof of>, from: number, to = from) => TextSelection.create(d, from, to);
+  const copied = (d: ReturnType<typeof of>, from: number, to: number) => { const s = select(d, from, to), some = someWords(s); return { slice: some ? s.content() : wholeLines(s.content()), text: asText(s.content().content, !some) }; };
+  const paste = (d: ReturnType<typeof of>, at: number, c: ReturnType<typeof copied>, to = at) => { const st = EditorState.create({ doc: d, selection: select(d, at, to) }), s = pasted(c.slice, st.selection), one = !s.openStart && !s.openEnd && s.content.childCount === 1; return show((one ? st.tr.replaceSelectionWith(s.content.firstChild!) : st.tr.replaceSelection(s)).doc); };
+  const talk = of(say('MIRA', 'Who is there?'), say('NOOR', 'Me.'), p('End')), one = copied(talk, 1, 14), two = copied(talk, 1, 19), there = copied(talk, 8, 13);
+  assert.deepEqual([one.text, two.text, there.text], ['MIRA: Who is there?', 'MIRA: Who is there?\n\nNOOR: Me.', 'there']); assert.equal(copied(talk, 1, 13).text, 'MIRA: Who is there', 'without its last sign it is still the line');
+  const empty = of(p('A'), p(''), p('B')), text = of(p('Abcd'), p('B')), line = of(say('ILAN', 'Abcd'), p('B'));
+  assert.equal(paste(empty, 4, one), 'A | MIRA: Who is there? | B'); assert.equal(paste(empty, 4, two), 'A | MIRA: Who is there? | NOOR: Me. | B');
+  assert.equal(paste(text, 5, one), 'Abcd | MIRA: Who is there? | B'); assert.equal(paste(text, 5, two), 'Abcd | MIRA: Who is there? | NOOR: Me. | B'); assert.equal(paste(text, 1, two), 'MIRA: Who is there? | NOOR: Me. | Abcd | B');
+  assert.equal(paste(line, 5, one), 'ILAN: Abcd | MIRA: Who is there? | B', 'not in the mouth of somebody else'); assert.equal(paste(line, 5, two), 'ILAN: Abcd | MIRA: Who is there? | NOOR: Me. | B'); assert.equal(paste(line, 1, one, 5), 'MIRA: Who is there? | B');
+  assert.equal(paste(line, 3, one), 'ILAN: AbWho is there?cd | B', 'inside a sentence: the words'); assert.equal(paste(line, 5, there), 'ILAN: Abcdthere | B');
+  const passage = of({ type: 'variant', attrs: { when: ['x'] }, content: [say('MIRA', 'Hm.'), say('NOOR', 'Me.')] });
+  assert.equal(paste(passage, 10, copied(passage, 2, 5)), '{MIRA: Hm. | NOOR: Me. | MIRA: Hm.}');
+});
 test('the names in the dialogue of a text', () => {
   const say = (who: string): Json => ({ type: 'speech', attrs: { who }, content: [{ type: 'text', text: 'Hm.' }] });
   assert.deepEqual(speakers({ type: 'doc', content: [say('NOOR'), p('x'), { type: 'variant', attrs: { when: [] }, content: [say('ILAN'), say('NOOR')] }] }), ['NOOR', 'ILAN']);

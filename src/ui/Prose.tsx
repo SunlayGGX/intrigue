@@ -70,7 +70,7 @@ function plain(n: Json, k: number, w: With, own: string[]): ReactNode {
   switch (n.type) {
     case 'heading': { const H = `h${Math.min(4, Number(a.level ?? 1) + 1)}` as 'h2'; return <H key={k} style={style(a)}>{text()}</H>; }
     case 'paragraph': return <p key={k} style={style(a)}>{n.content ? text() : <br />}</p>;
-    case 'speech': return <div key={k} className="speech"><b>{named(String(a.who || ''), find)}</b><p>{text()}</p></div>;
+    case 'speech': return <div key={k} className="speech" data-who={String(a.who || '')}><b>{named(String(a.who || ''), find)}</b><p>{text()}</p></div>;
     case 'blockquote': return <blockquote key={k}>{kids()}</blockquote>;
     case 'bulletList': return <ul key={k}>{kids()}</ul>;
     case 'orderedList': return <ol key={k} start={Number(a.start ?? 1)}>{kids()}</ol>;
